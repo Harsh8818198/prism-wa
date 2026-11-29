@@ -376,6 +376,30 @@ licence with the key that matches what the customer bought. The limits are in
   (2.24.17 or newer) with the number in use for at least 7 days, in a supported country (India is). If a text message with a code arrives
   instead of a prompt inside the phone app, do not enter it: that would register the number as a new one and take it off the phone app.
 
+## 5f. Email Outreach sent from the server (migration 0030)
+
+Email Outreach in the desktop app can hand a send (one message to a list, with its attachments and pace) to this service, so it keeps going
+with the app closed (`prism_wa/email_out.py`, `email_in.py`, routes in `ops_email.py`; the licence server reaches them as
+`/v1/outreach/<area>/<action>` for a licence with Email Outreach).
+
+* **Needs a paid service.** Render blocks outbound SMTP (ports 465 and 587) on free web services, and port 25 on every plan. On
+  `render.free.yaml` mailboxes can be connected but nothing is sent. `render.single.yaml` ($7) and `render.yaml` both work.
+* **No new variable.** The customer's mailbox password is encrypted with `WA_TOKEN_KEYS`, like the Meta tokens; the worker needs the same key.
+  Attachments (10 MB at most per send) are kept in Postgres until the mailbox is removed.
+* **What the worker does:** at most one e-mail per mailbox per pass, never before the customer's gap (plus its random extra) since the last,
+  never more than their daily cap (a longer list carries on the next day), from the start time they chose. After each send it files a copy
+  in the mailbox's Sent folder over IMAP when asked (never for Gmail, which files its own). Every 5 minutes it reads the INBOX of each mailbox
+  that sent in the last 45 days (read-only): a bounce marks that person and keeps the address from ever being mailed again by that
+  workspace; replies are counted.
+* **Never twice:** a mail is written as "sending" before the SMTP call; one left that way by a crash becomes "unknown" after 15 minutes and
+  the list moves on.
+* **Schedule, follow-ups, safety (29-Nov-2026):** each send keeps to its own days, hours and time zone; up to three follow-ups go in the
+  same thread only to people who have not replied (a reply, or an out-of-office when asked, stops them); a send pauses itself when more
+  than its bounce limit bounce (judged from the tenth mail on).
+* **Unsubscribe link:** every mail carries a one-click unsubscribe link (RFC 8058) to `https://<this service>/u/<token>` when the service
+  knows its public address: `PUBLIC_URL`, or `RENDER_EXTERNAL_URL`, which Render sets by itself. Without either, only the mailto header
+  goes. The page asks before it unsubscribes (a link scanner's GET changes nothing).
+
 ## 5b. Connect a number
 
 Either insert rows by hand for a number you already control (a `wabas` row, a

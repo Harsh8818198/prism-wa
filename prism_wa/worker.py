@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
-from prism_wa import ai_agent, audit, autos, capi, embeddings, health, inbox, ingest, jobs, llm, media, media_store, payments, schedules, send, sso, webhooks_out
+from prism_wa import ai_agent, audit, autos, capi, email_in, email_out, embeddings, health, inbox, ingest, jobs, llm, media, media_store, payments, schedules, send, sso, webhooks_out
 from prism_wa.graph import Graph
 from prism_wa.vault import Vault
 
@@ -72,6 +72,10 @@ def cycle(connect: Callable, *, graph: Graph, vault: Vault, limiter: Optional[se
     finally:
         conn.close()
     out.sent = send.send_due(connect, graph=graph, vault=vault, limiter=limiter, now=now).claimed
+    try:                                                    # e-mail sequences: one touch per mailbox per pass, paced by the mailbox's own limits
+        out.sent += email_out.run_due(connect, vault, now=now)
+    except Exception:                                       # noqa: BLE001  (never let this stop the WhatsApp sends)
+        log.exception("could not send the e-mail sequences")
     try:                                                    # tell the workspaces' own systems what happened (never stops sending)
         told = webhooks_out.deliver_due(connect, now=now)
         out.hooks = told["sent"] + told["retry"] + told["failed"]
@@ -80,6 +84,10 @@ def cycle(connect: Callable, *, graph: Graph, vault: Vault, limiter: Optional[se
     if reap:
         out.reaped = send.reap_stuck(connect, now=now)
         out.resolved = inbox.auto_resolve(connect, now=now)
+        try:                                                # replies and bounces stop e-mail sequences (each inbox at most every 5 minutes)
+            out.resolved += email_in.check_due(connect, vault, now=now)
+        except Exception:                                   # noqa: BLE001
+            log.exception("could not read the e-mail inboxes")
         conn = connect()
         try:                                                # payments whose news never came: ask the gateway, and expire the ones that ran out of time
             with conn.cursor() as cur:

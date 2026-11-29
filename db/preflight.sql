@@ -122,7 +122,14 @@ select jsonb_pretty(jsonb_build_object(
                                   'sso_sessions',
                                   'partner_invites',
                                   'tenant_parent',
-                                  'commission_ledger']) as t
+                                  'commission_ledger',
+                                  'email_mailboxes',
+                                  'email_blasts',
+                                  'email_blast_files',
+                                  'email_enrolments',
+                                  'email_sends',
+                                  'email_events',
+                                  'email_suppressions']) as t
                        where to_regclass('public.' || t) is not null),
   'postgres_version', current_setting('server_version')
 ));

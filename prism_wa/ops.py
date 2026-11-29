@@ -29,6 +29,7 @@ from prism_wa import (ads, ai_agent, audit, coexistence, commerce, form_endpoint
                       integrations, media, number_info, ops_book, ops_ads, ops_ai, ops_autos, ops_campaigns, ops_chat, ops_flows, ops_media, ops_templates, ops_usage, plans, schedules, segments, send, template_library, template_ai, templates, usage, webhooks_out)
 from prism_wa.graph import Graph, GraphError
 from prism_wa import capi
+from prism_wa import email_out, ops_email
 from prism_wa.ops_common import refuse
 from prism_wa.llm import LLMError
 from prism_wa.vault import Vault
@@ -825,6 +826,9 @@ def _answer_for(exc: Exception):
         return 400, {"error": exc.reason, "message": str(exc)}
     if isinstance(exc, plans.PlanLimit):
         return 403, {"error": exc.reason, "message": str(exc), "needs": exc.needs}
+    if isinstance(exc, email_out.EmailError):
+        return (404 if exc.reason.startswith("unknown_") else 409 if exc.reason in ("login_refused", "inbox_refused", "cannot_reach",
+                "cannot_reach_inbox") else 400), {"error": exc.reason, "message": str(exc)}
     if isinstance(exc, LookupError):
         return 409, {"error": "not_available", "message": str(exc)}
     if isinstance(exc, ValueError):
@@ -834,6 +838,7 @@ def _answer_for(exc: Exception):
 
 CURSOR_OPS.update(ops_ai.OPS)
 CURSOR_OPS.update(ops_autos.OPS)
+CURSOR_OPS.update(ops_email.OPS)
 CURSOR_OPS.update(ops_flows.OPS)                      # last: these replace the older flow test / library routes (a clock for the console, topics for the library)
 
 
@@ -841,6 +846,7 @@ def mount(app: FastAPI, *, authorised: Callable, connect: Callable, graph: Graph
     conn_ops = make_conn_ops(graph, vault, app_id)
     conn_ops.update(ops_forms.make_conn_ops(graph, vault, app_id, app_secrets))
     conn_ops.update(ops_partner.make_conn_ops(graph, vault, app_id))
+    conn_ops.update(ops_email.make_conn_ops(vault))
     ops_usage.mount_realtime(app, authorised=authorised, connect=connect)
 
     def run(fn, with_conn: bool, tenant_id: str, data: dict, path: str = ""):
