@@ -21,6 +21,9 @@ is handed to Render and keeps going with the desktop closed:
                       (RFC 8058) to email_pages.py when this server knows its public address
     send_test         one mail, now, to the owner, exactly as the first person will get it; nothing is counted or logged
     email_in.py       reads the inbox: a bounce marks that person and suppresses the address; a reply is noted and stops follow-ups
+    email_pay.py      payment reminders (kind = 'payment', one ladder per unpaid invoice) and deadline reminders (kind = 'reminder',
+                      one mail per person after their date): rungs on fixed dates, kept in step with the desktop; they use this
+                      engine's sending, pace and crash safety, and are transactional (SCHEDULED)
 
 Every mail is written as "sending" BEFORE the SMTP call and committed, so a crash between the two never sends it twice: a "sending" row that
 outlives REAP_AFTER becomes "unknown" and the list moves on.
@@ -57,6 +60,7 @@ MAX_FOLLOWUPS = 3
 BOUNCE_MIN_SAMPLE = 10                         # the bounce limit is only judged once this many have been tried
 ALL_DAYS = (0, 1, 2, 3, 4, 5, 6)               # Monday = 0
 REAP_AFTER = timedelta(minutes=15)
+SCHEDULED = ("payment", "reminder")          # transactional kinds on fixed dates (email_pay.py); "outreach" is a send to a list
 MAILBOX_PAUSE = timedelta(minutes=30)          # the server refused the login, or could not be reached
 SLOW_DOWN_PAUSE = timedelta(minutes=15)        # the server said 421 / 451: too many for now
 TIMEOUT = 20
@@ -730,8 +734,11 @@ class Job:
 
 
 def compose(mb: dict, to_email: str, to_name: str, step: int, steps: list, thread_id: Optional[str], message_id: str,
-            files: list = (), unsubscribe: str = "") -> EmailMessage:
-    """One mail as plain text, with its attachments. A later touch of a sequence answers touch 1."""
+            files: list = (), unsubscribe: str = "", transactional: bool = False) -> EmailMessage:
+    """One mail as plain text, with its attachments. A later touch of a sequence answers touch 1.
+
+    `transactional` (a payment reminder): no unsubscribe header -- a customer cannot opt out of being told an invoice is due -- and the
+    attachments go with whichever mail they are given to, not only the first."""
     s = steps[step]
     subject = s["subject"] or ("Re: " + steps[0]["subject"] if step else "")
     body = s["body"].rstrip()
@@ -743,7 +750,9 @@ def compose(mb: dict, to_email: str, to_name: str, step: int, steps: list, threa
     msg["Subject"] = subject
     msg["Date"] = formatdate(localtime=False)
     msg["Message-ID"] = message_id
-    if unsubscribe:                                       # RFC 8058 one-click: Gmail and Outlook show an Unsubscribe button
+    if transactional:
+        pass
+    elif unsubscribe:                                     # RFC 8058 one-click: Gmail and Outlook show an Unsubscribe button
         msg["List-Unsubscribe"] = "<%s>, <mailto:%s?subject=STOP>" % (unsubscribe, mb["address"])
         msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
     else:
@@ -752,7 +761,7 @@ def compose(mb: dict, to_email: str, to_name: str, step: int, steps: list, threa
         msg["In-Reply-To"] = thread_id
         msg["References"] = thread_id
     msg.set_content(body + "\n")
-    for name, mime, data in (files if not step else ()):     # attachments go with the first mail only, not with every follow-up
+    for name, mime, data in (files if (transactional or not step) else ()):   # a send's attachments go with the first mail only
         maintype, _, subtype = mime.partition("/")
         msg.add_attachment(bytes(data), maintype=maintype, subtype=subtype or "octet-stream", filename=name)
     return msg
@@ -773,8 +782,37 @@ def reap(cur, now: datetime) -> int:
     return len(rows)
 
 
+def step_time(s: dict) -> Optional[datetime]:
+    """A rung's fixed time (payment ladders), or None for an outreach step counted in days."""
+    raw = s.get("at")
+    if not raw:
+        return None
+    t = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def ladder_next(steps: list, after: int, now: datetime) -> tuple:
+    """(index, due) of the next rung of a fixed-date ladder after `after`, or (None, None) when none is left. Rungs marked "skip" never go.
+    When several are already past (the invoice was handed over late, or a promise to pay held them back), only the LATEST of them goes,
+    now -- never a string of overdue reminders one after another."""
+    left = [i for i in range(after + 1, len(steps)) if not steps[i].get("skip")]
+    passed = [i for i in left if step_time(steps[i]) <= now]
+    if passed:
+        return passed[-1], now
+    if left:
+        return left[0], step_time(steps[left[0]])
+    return None, None
+
+
 def _advance(cur, tenant_id, enrolment_id, to_email: str, step: int, steps: list, started_at: datetime, thread_id: str, now: datetime) -> None:
     nxt = step + 1
+    if nxt < len(steps) and step_time(steps[nxt]) is not None:          # a payment ladder: rungs on their own dates
+        found, due = ladder_next(steps, step, now)
+        if found is not None:
+            cur.execute("update email_enrolments set next_step = %s, thread_id = %s, attempts = 0, next_due_at = %s, updated_at = %s"
+                        " where id = %s", (found, thread_id, max(due, now + timedelta(minutes=1)), now, enrolment_id))
+            return
+        nxt = len(steps)
     if nxt >= len(steps):
         cur.execute("update email_enrolments set next_step = %s, thread_id = %s, started_at = %s, attempts = 0, state = 'done',"
                     " finished_at = %s, next_due_at = null, updated_at = %s where id = %s",
@@ -787,7 +825,7 @@ def _advance(cur, tenant_id, enrolment_id, to_email: str, step: int, steps: list
 
 
 _DUE = ("select e.id, e.to_email, e.to_name, e.next_step, e.steps, e.thread_id, e.started_at, e.blast_id, b.copy_to_sent, e.unsub_token,"
-        " b.one_click_unsubscribe, b.days, b.start_hour, b.end_hour, b.timezone"
+        " b.one_click_unsubscribe, b.days, b.start_hour, b.end_hour, b.timezone, e.kind"
         " from email_enrolments e left join email_blasts b on b.id = e.blast_id"
         " where e.mailbox_id = %s and e.state = 'active' and e.next_due_at <= %s and (b.id is null or b.state = 'sending')"
         " order by e.next_due_at, e.n limit 25 for update of e skip locked")
@@ -814,7 +852,15 @@ def claim(conn, vault, mailbox_id, now: datetime) -> Optional[Job]:
                 conn.commit()                                     # a stopped-for-suppression person may have been written
                 return None
             enrolment_id, to_email, to_name, step, steps, thread_id, started_at, blast_id, copy_to_sent, token, one_click = e[:11]
+            payment = e[15] in SCHEDULED
+            if payment:                     # the mailbox may have waited (hours, a pause): if later rungs fell due meanwhile, the latest goes
+                latest, _due = ladder_next(steps, step - 1, now)
+                if latest is not None and latest > step:
+                    step = latest
+                    cur.execute("update email_enrolments set next_step = %s where id = %s", (step, enrolment_id))
             blocked = suppressed(cur, mb["tenant_id"], [to_email.lower()])
+            if payment and blocked.get(to_email.lower()) != "bounced":
+                blocked = {}                                       # "stop" to a mailing never stops being told an invoice is due
             if blocked:
                 reason = "bounced" if blocked[to_email.lower()] == "bounced" else "said_stop"
                 _finish(cur, mb["tenant_id"], enrolment_id, "stopped", reason, now)
@@ -824,8 +870,14 @@ def claim(conn, vault, mailbox_id, now: datetime) -> Optional[Job]:
             if blast_id:
                 cur.execute("select name, mime, data from email_blast_files where blast_id = %s order by id", (blast_id,))
                 files = [(n, m, bytes(d)) for n, m, d in cur.fetchall()]
+            elif payment and steps[step].get("attach"):
+                cur.execute("select name, mime, data from email_enrolment_files where enrolment_id = %s order by id", (enrolment_id,))
+                files = [(n, m, bytes(d)) for n, m, d in cur.fetchall()]
+            if payment:
+                copy_to_sent = True                                # the owner sees each reminder in Outlook, as if sent by hand
             message_id = make_msgid(domain=mb["address"].partition("@")[2] or None)
-            msg = compose(mb, to_email, to_name, step, steps, thread_id, message_id, files, unsubscribe_url(token) if one_click else "")
+            msg = compose(mb, to_email, to_name, step, steps, thread_id, message_id, files,
+                          "" if payment or not one_click else unsubscribe_url(token), transactional=payment)
             cur.execute("insert into email_sends (tenant_id, enrolment_id, mailbox_id, step, message_id, subject, state, at)"
                         " values (%s, %s, %s, %s, %s, %s, 'sending', %s)"
                         " on conflict (enrolment_id, step) do update set state = 'sending', message_id = excluded.message_id, error = null, at = excluded.at"
