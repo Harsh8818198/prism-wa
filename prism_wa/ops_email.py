@@ -4,10 +4,12 @@
     email/presets                         the usual SMTP / IMAP settings for an address
     email/mailboxes   list  connect  update  delete
     email/blasts      create  list  get  people  pause  resume  stop  test
+    email/payments    sync  list      (Email inquiry automation's payment reminders, email_pay.py)
 """
 from __future__ import annotations
 
 from prism_wa import email_out as EO
+from prism_wa import email_pay as EP
 from prism_wa.ops_common import jsonable, need
 
 
@@ -48,6 +50,15 @@ def blasts_people(cur, t, d):
     return {"people": jsonable(EO.blast_people(cur, t, d))}
 
 
+def payments_sync(cur, t, d):
+    need(d, "invoices")
+    return jsonable(EP.sync(cur, t, d))
+
+
+def payments_list(cur, t, d):
+    return {"ladders": jsonable(EP.list_ladders(cur, t, d))}
+
+
 def _state(state):
     def change(cur, t, d):
         need(d, "blast_id")
@@ -67,6 +78,8 @@ OPS = {
     "/internal/email/blasts/pause": _state("paused"),
     "/internal/email/blasts/resume": _state("sending"),
     "/internal/email/blasts/stop": _state("stopped"),
+    "/internal/email/payments/sync": payments_sync,
+    "/internal/email/payments/list": payments_list,
 }
 
 
