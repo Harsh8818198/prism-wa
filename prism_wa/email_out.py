@@ -21,8 +21,9 @@ is handed to Render and keeps going with the desktop closed:
                       (RFC 8058) to email_pages.py when this server knows its public address
     send_test         one mail, now, to the owner, exactly as the first person will get it; nothing is counted or logged
     email_in.py       reads the inbox: a bounce marks that person and suppresses the address; a reply is noted and stops follow-ups
-    email_pay.py      payment reminders (kind = 'payment'): one ladder per unpaid invoice, rungs on fixed dates, kept in step with
-                      the desktop; they use this engine's sending, pace and crash safety
+    email_pay.py      payment reminders (kind = 'payment', one ladder per unpaid invoice) and deadline reminders (kind = 'reminder',
+                      one mail per person after their date): rungs on fixed dates, kept in step with the desktop; they use this
+                      engine's sending, pace and crash safety, and are transactional (SCHEDULED)
 
 Every mail is written as "sending" BEFORE the SMTP call and committed, so a crash between the two never sends it twice: a "sending" row that
 outlives REAP_AFTER becomes "unknown" and the list moves on.
@@ -59,6 +60,7 @@ MAX_FOLLOWUPS = 3
 BOUNCE_MIN_SAMPLE = 10                         # the bounce limit is only judged once this many have been tried
 ALL_DAYS = (0, 1, 2, 3, 4, 5, 6)               # Monday = 0
 REAP_AFTER = timedelta(minutes=15)
+SCHEDULED = ("payment", "reminder")          # transactional kinds on fixed dates (email_pay.py); "outreach" is a send to a list
 MAILBOX_PAUSE = timedelta(minutes=30)          # the server refused the login, or could not be reached
 SLOW_DOWN_PAUSE = timedelta(minutes=15)        # the server said 421 / 451: too many for now
 TIMEOUT = 20
@@ -850,7 +852,7 @@ def claim(conn, vault, mailbox_id, now: datetime) -> Optional[Job]:
                 conn.commit()                                     # a stopped-for-suppression person may have been written
                 return None
             enrolment_id, to_email, to_name, step, steps, thread_id, started_at, blast_id, copy_to_sent, token, one_click = e[:11]
-            payment = e[15] == "payment"
+            payment = e[15] in SCHEDULED
             if payment:                     # the mailbox may have waited (hours, a pause): if later rungs fell due meanwhile, the latest goes
                 latest, _due = ladder_next(steps, step - 1, now)
                 if latest is not None and latest > step:

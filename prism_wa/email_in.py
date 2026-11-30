@@ -132,8 +132,8 @@ def apply(cur, tenant_id, found: tuple, now: datetime) -> bool:
     if not row:
         return False
     to_email, state, had_reply, what = row
-    if what == "payment" and kind in ("replied", "said_stop"):
-        return _payment_reply(cur, tenant_id, to_email, snippet, now)
+    if what in EO.SCHEDULED and kind in ("replied", "said_stop"):
+        return _payment_reply(cur, tenant_id, to_email, snippet, now, what)
     if kind == "bounced":
         if state == "stopped":
             return False
@@ -267,13 +267,14 @@ def check_due(connect: Callable, vault, *, now: Optional[datetime] = None, imap_
         conn.close()
 
 
-def _payment_reply(cur, tenant_id, to_email: str, snippet: str, now: datetime) -> bool:
+def _payment_reply(cur, tenant_id, to_email: str, snippet: str, now: datetime, what: str = "payment") -> bool:
     """A customer answered a payment reminder ("paid yesterday", "next week", "stop"): every reminder ladder still running for that
     address stops, the reply is kept on each for the owner's Call today list, and the address is NOT suppressed -- "stop" to a reminder
-    is a conversation about money, not an unsubscribe. The desktop resumes a ladder only when the owner says so."""
-    cur.execute("select id, state from email_enrolments where tenant_id = %s and kind = 'payment' and lower(to_email) = lower(%s)"
+    is a conversation about money, not an unsubscribe. The desktop resumes a ladder only when the owner says so. The same for a
+    deadline reminder (`what` = 'reminder'): only that kind's ladders of that address are touched."""
+    cur.execute("select id, state from email_enrolments where tenant_id = %s and kind = %s and lower(to_email) = lower(%s)"
                 " and (state = 'active' or (reply_snippet is null and finished_at > %s)) for update",
-                (tenant_id, to_email, now - timedelta(days=WATCH_DAYS)))
+                (tenant_id, what, to_email, now - timedelta(days=WATCH_DAYS)))
     rows = cur.fetchall()
     for eid, state in rows:
         cur.execute("update email_enrolments set reply_snippet = %s, updated_at = %s where id = %s", (snippet or "(no text)", now, eid))

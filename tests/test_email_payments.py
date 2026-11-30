@@ -164,3 +164,69 @@ class TestRoutes:
     def test_ops_are_listed(self):
         from prism_wa import ops_email
         assert "/internal/email/payments/sync" in ops_email.OPS and "/internal/email/payments/list" in ops_email.OPS
+
+
+# ── Email Outreach's deadline reminders on the same engine (kind = 'reminder') ──
+
+def nudge(key="p1", email="asha@client.example", at_=None, **kw):
+    when = (at_ or at(2026, 12, 11, 9)).isoformat()
+    return {"key": key, "to_email": email, "to_name": "Asha",
+            "rungs": [{"key": "after", "at": when, "subject": "Your documents were due on 10 Dec 2026",
+                       "body": "Dear Asha,\n\nThe documents were due on 10 Dec 2026."}], **kw}
+
+
+def sync_reminders(world, mb, items, now):
+    return world.do(EP.sync, {"mailbox_id": mb["id"], "invoices": items}, now=now, kind="reminder")
+
+
+def reminders(world, **d):
+    return world.do(EP.list_ladders, d, kind="reminder")
+
+
+class TestDeadlineReminders:
+    def test_one_mail_the_morning_after_then_done(self, world):
+        mb = world.mailbox()
+        out = sync_reminders(world, mb, [nudge()], at(2026, 12, 1))
+        assert out["refused"] == [] and out["ladders"][0]["key"] == "p1"
+        world.send(at(2026, 12, 10, 12))
+        assert Smtp.sent == []
+        world.send(at(2026, 12, 11, 9, 5))
+        world.send(at(2026, 12, 12, 9, 5))
+        assert subjects() == ["Your documents were due on 10 Dec 2026"]
+        assert Smtp.sent[0]["List-Unsubscribe"] is None
+        view = reminders(world)[0]
+        assert (view["state"], len(view["sent"])) == ("done", 1)
+
+    def test_kinds_never_mix(self, world):
+        mb = world.mailbox()
+        sync(world, mb, [inv("p1", email="asha@client.example")], at(2026, 12, 1))       # a payment ladder with the same key
+        sync_reminders(world, mb, [nudge("p1")], at(2026, 12, 1))
+        assert world.db.one("select count(*) from email_enrolments where state = 'active'") == 2
+        assert [v["key"] for v in reminders(world)] == ["p1"]
+        assert len(world.do(EP.list_ladders, {})) == 1                                    # payments see only their own
+        sync_reminders(world, mb, [{"key": "p1", "active": False, "reason": "done"}], at(2026, 12, 2))
+        assert world.db.one("select count(*) from email_enrolments where state = 'active' and kind = 'payment'") == 1
+
+    def test_a_resync_after_a_lost_answer_never_mails_twice(self, world):
+        mb = world.mailbox()
+        sync_reminders(world, mb, [nudge()], at(2026, 12, 1))
+        sync_reminders(world, mb, [nudge()], at(2026, 12, 1, 10, 1))                      # the app did not hear back and asked again
+        world.send(at(2026, 12, 11, 9, 5))
+        sync_reminders(world, mb, [nudge()], at(2026, 12, 11, 10))                        # and again after it went
+        world.send(at(2026, 12, 11, 11))
+        assert len(Smtp.sent) == 1 and world.db.one("select count(*) from email_enrolments") == 1
+
+    def test_a_reply_stops_only_reminders(self, world):
+        mb = world.mailbox(imap_host="imap.secureserver.net")
+        sync(world, mb, [inv("INV-1", email="asha@client.example")], at(2026, 12, 1))
+        sync_reminders(world, mb, [nudge("p1", at_=at(2026, 12, 2, 9))], at(2026, 12, 1))
+        world.send(at(2026, 12, 2, 9, 5))
+        sent = next(m for m in Smtp.sent if "documents" in m["Subject"])
+        Imap.messages = [reply(1, sent, "Sending them today", sender="asha@client.example")]
+        world.read_inbox(at(2026, 12, 2, 12))
+        assert "Sending them today" in reminders(world)[0]["reply"]
+        assert world.do(EP.list_ladders, {})[0]["state"] == "active"                       # the payment ladder carries on
+
+    def test_the_route_is_there(self):
+        from prism_wa import ops_email
+        assert {"/internal/email/reminders/sync", "/internal/email/reminders/list"} <= set(ops_email.OPS)

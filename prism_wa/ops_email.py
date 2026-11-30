@@ -5,6 +5,7 @@
     email/mailboxes   list  connect  update  delete
     email/blasts      create  list  get  people  pause  resume  stop  test
     email/payments    sync  list      (Email inquiry automation's payment reminders, email_pay.py)
+    email/reminders   sync  list      (Email Outreach's deadline reminders, the same engine)
 """
 from __future__ import annotations
 
@@ -59,6 +60,15 @@ def payments_list(cur, t, d):
     return {"ladders": jsonable(EP.list_ladders(cur, t, d))}
 
 
+def reminders_sync(cur, t, d):
+    need(d, "invoices")
+    return jsonable(EP.sync(cur, t, d, kind="reminder"))
+
+
+def reminders_list(cur, t, d):
+    return {"ladders": jsonable(EP.list_ladders(cur, t, d, kind="reminder"))}
+
+
 def _state(state):
     def change(cur, t, d):
         need(d, "blast_id")
@@ -80,6 +90,8 @@ OPS = {
     "/internal/email/blasts/stop": _state("stopped"),
     "/internal/email/payments/sync": payments_sync,
     "/internal/email/payments/list": payments_list,
+    "/internal/email/reminders/sync": reminders_sync,
+    "/internal/email/reminders/list": reminders_list,
 }
 
 

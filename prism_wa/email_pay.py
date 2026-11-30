@@ -10,6 +10,10 @@ keeps one reminder LADDER per unpaid invoice and sends it from the customer's ow
               a sync replaces a ladder, never doubles it
     list      every ladder's state for the desktop: sent rungs, what is next and when, and a reply
 
+The same keyed schedules carry Email Outreach's deadline reminders (kind = 'reminder', 30-Nov-2026): one reminder per person
+the day after their deadline, from a list the owner keeps in Email Outreach. Only the key prefix, the kind and the door differ
+(/v1/outreach for the Email Outreach licence, /v1/payments for the Inquiry licence); sending, replies and "never twice" are shared.
+
 The server never decides an invoice is paid. A reply from the customer stops all of their ladders (email_in._payment_reply) and the
 desktop puts them on "Call today"; only the owner resumes one (resume = true). A rung already sent is never sent again: the ladder only
 moves forward past the last rung that went, and the latest of several overdue rungs goes alone (email_out.ladder_next).
@@ -27,6 +31,7 @@ MAX_RUNGS = 8
 MAX_FILE_BYTES = 2 * 1024 * 1024    # the statement of one invoice
 CUSTOMER_STOPS = ("replied", "said_stop", "bounced")    # the customer's doing: a sync alone never undoes these
 _KEY_MAX = 200
+KINDS = {"payment": ("pay:", "payment reminders"), "reminder": ("rem:", "deadline reminders")}
 
 
 def _rungs(raw) -> list:
@@ -63,11 +68,18 @@ def _view(cur, tenant_id, row: tuple) -> dict:
     nxt = None
     if state == "active" and step < len(steps):
         nxt = {"step": step, "key": steps[step].get("key"), "at": due, "subject": steps[step].get("subject")}
-    return {"key": key[len("pay:"):] if key.startswith("pay:") else key, "to_email": to_email, "state": state, "stop_reason": reason, "reply": reply or "", "sent": sent, "next": nxt,
+    return {"key": _bare(key), "to_email": to_email, "state": state, "stop_reason": reason, "reply": reply or "", "sent": sent, "next": nxt,
             "updated_at": updated}
 
 
 _COLS = "id, ext_key, to_email, state, stop_reason, reply_snippet, next_step, next_due_at, steps, updated_at"
+
+
+def _bare(key: str) -> str:
+    for prefix, _name in KINDS.values():
+        if key.startswith(prefix):
+            return key[len(prefix):]
+    return key
 
 
 def _row(cur, tenant_id, key: str):
@@ -75,11 +87,11 @@ def _row(cur, tenant_id, key: str):
     return cur.fetchone()
 
 
-def _key(raw) -> str:
+def _key(raw, kind: str = "payment") -> str:
     key = " ".join(str(raw or "").split())[:_KEY_MAX]
     if not key:
-        raise EO.EmailError("bad_invoice", "An invoice has no key.")
-    return "pay:" + key
+        raise EO.EmailError("bad_invoice", "An item has no key.")
+    return KINDS[kind][0] + key
 
 
 def _sent_upto(cur, enrolment_id) -> int:
@@ -100,15 +112,15 @@ def _files(cur, tenant_id, enrolment_id, raw) -> None:
                     (tenant_id, enrolment_id, name, mime, data))
 
 
-def sync_one(cur, tenant_id, mb: dict, inv: dict, now: datetime) -> dict:
-    key = _key(inv.get("key"))
+def sync_one(cur, tenant_id, mb: dict, inv: dict, now: datetime, kind: str = "payment") -> dict:
+    key = _key(inv.get("key"), kind)
     row = _row(cur, tenant_id, key)
     if not inv.get("active", True):
         if row and row[3] == "active":
             reason = " ".join(str(inv.get("reason") or "stopped_by_you").split())[:40]
             EO._finish(cur, tenant_id, row[0], "stopped", reason, now)
             EO._event(cur, tenant_id, row[0], "stopped", row[2], detail="payment reminders: %s" % reason)
-        return _view(cur, tenant_id, _row(cur, tenant_id, key)) if row else {"key": key[len("pay:"):], "state": "none"}
+        return _view(cur, tenant_id, _row(cur, tenant_id, key)) if row else {"key": _bare(key), "state": "none"}
     email = EO.clean_email(inv.get("to_email"))
     if not email:
         raise EO.EmailError("bad_address", "%s is not an e-mail address." % (inv.get("to_email") or "The customer's address"))
@@ -116,9 +128,9 @@ def sync_one(cur, tenant_id, mb: dict, inv: dict, now: datetime) -> dict:
     name = " ".join(str(inv.get("to_name") or "").split())[:120]
     if row is None:
         cur.execute("insert into email_enrolments (tenant_id, mailbox_id, kind, ext_key, sequence_name, to_email, to_name, company, steps,"
-                    " next_step, next_due_at, state, started_at) values (%s, %s, 'payment', %s, 'payment reminders', %s, %s, %s, %s, 0, null,"
-                    " 'active', %s) returning id",
-                    (tenant_id, mb["id"], key, email, name, str(inv.get("company") or "")[:200], json.dumps(steps), now))
+                    " next_step, next_due_at, state, started_at) values (%s, %s, %s, %s, %s, %s, %s, %s, %s, 0, null, 'active', %s) returning id",
+                    (tenant_id, mb["id"], kind, key, KINDS[kind][1], email, name, str(inv.get("company") or "")[:200], json.dumps(steps),
+                     now))
         eid, state, reason = cur.fetchone()[0], "active", None
     else:
         eid, state, reason = row[0], row[3], row[4]
@@ -140,7 +152,7 @@ def sync_one(cur, tenant_id, mb: dict, inv: dict, now: datetime) -> dict:
     return _view(cur, tenant_id, _row(cur, tenant_id, key))
 
 
-def sync(cur, tenant_id, d: dict, now: Optional[datetime] = None) -> dict:
+def sync(cur, tenant_id, d: dict, now: Optional[datetime] = None, kind: str = "payment") -> dict:
     """{mailbox_id, invoices: [{key, to_email, to_name, company, rungs, active, reason, resume, files}]} -> {"ladders": [...], "refused":
     [{"key", "reason"}]}. One bad invoice is refused by itself; the rest still sync."""
     now = now or EO.utcnow()
@@ -156,7 +168,7 @@ def sync(cur, tenant_id, d: dict, now: Optional[datetime] = None) -> dict:
         inv = inv if isinstance(inv, dict) else {}
         cur.execute("savepoint pay_one")
         try:
-            out.append(sync_one(cur, tenant_id, mb or {"id": None}, inv, now))
+            out.append(sync_one(cur, tenant_id, mb or {"id": None}, inv, now, kind))
             cur.execute("release savepoint pay_one")
         except EO.EmailError as exc:
             cur.execute("rollback to savepoint pay_one")
@@ -164,13 +176,13 @@ def sync(cur, tenant_id, d: dict, now: Optional[datetime] = None) -> dict:
     return {"ladders": out, "refused": refused}
 
 
-def list_ladders(cur, tenant_id, d: dict) -> list:
-    """Every payment ladder of the workspace (or the given keys), newest change first."""
+def list_ladders(cur, tenant_id, d: dict, kind: str = "payment") -> list:
+    """Every ladder of this kind in the workspace (or the given keys), newest change first."""
     keys = d.get("keys")
     if isinstance(keys, list) and keys:
-        cur.execute("select " + _COLS + " from email_enrolments where tenant_id = %s and kind = 'payment' and ext_key = any(%s)"
-                    " order by updated_at desc", (tenant_id, [_key(k) for k in keys[:MAX_INVOICES]]))
+        cur.execute("select " + _COLS + " from email_enrolments where tenant_id = %s and kind = %s and ext_key = any(%s)"
+                    " order by updated_at desc", (tenant_id, kind, [_key(k, kind) for k in keys[:MAX_INVOICES]]))
     else:
-        cur.execute("select " + _COLS + " from email_enrolments where tenant_id = %s and kind = 'payment' order by updated_at desc limit %s",
-                    (tenant_id, MAX_INVOICES * 4))
+        cur.execute("select " + _COLS + " from email_enrolments where tenant_id = %s and kind = %s order by updated_at desc limit %s",
+                    (tenant_id, kind, MAX_INVOICES * 4))
     return [_view(cur, tenant_id, row) for row in cur.fetchall()]
