@@ -7,6 +7,7 @@
                        stored (deduplicated) and a job queued, and Meta gets 200.
     GET  /, /privacy, /data-deletion   The public pages Meta asks for before an app goes live (legal.py).
     GET/POST /u/{token}  The unsubscribe link in e-mail sent from the server (email_pages.py).
+    GET  /pay/{token}  A payment reminder's pay page, and /pay/{token}.png its UPI QR (ladder_wa.py).
     GET  /healthz      Liveness (never touches the database).
     GET  /readyz       Readiness: the database answers and has every migration; is the worker alive (health.py).
 
@@ -25,7 +26,7 @@ from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse
 
-from prism_wa import email_pages, health, hooks, internal, legal, public_api
+from prism_wa import email_pages, health, hooks, internal, ladder_wa, legal, public_api
 from prism_wa.events import normalise
 from prism_wa.graph import Graph
 from prism_wa.signature import verify_signature
@@ -67,6 +68,7 @@ def create_app(*, app_secrets: Union[str, Iterable[str]], verify_token: str,
 
     legal.mount(app)
     email_pages.mount(app, connect=connect)              # the unsubscribe link in e-mail sent from the server
+    ladder_wa.mount(app, connect=connect)                # a payment reminder's pay page and its UPI QR
 
     @app.get("/healthz")
     def healthz():

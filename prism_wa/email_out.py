@@ -791,11 +791,19 @@ def step_time(s: dict) -> Optional[datetime]:
     return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
 
 
-def ladder_next(steps: list, after: int, now: datetime) -> tuple:
+def on_channel(s: dict, channel: str = "email") -> bool:
+    """Whether a rung goes out on this channel. A rung goes by e-mail unless it says "email": false, and on WhatsApp only when it says
+    "wa": true (payment ladders, phase 3). "skip" stops it on both."""
+    if s.get("skip"):
+        return False
+    return bool(s.get("wa")) if channel == "wa" else s.get("email", True) is not False
+
+
+def ladder_next(steps: list, after: int, now: datetime, channel: str = "email") -> tuple:
     """(index, due) of the next rung of a fixed-date ladder after `after`, or (None, None) when none is left. Rungs marked "skip" never go.
     When several are already past (the invoice was handed over late, or a promise to pay held them back), only the LATEST of them goes,
-    now -- never a string of overdue reminders one after another."""
-    left = [i for i in range(after + 1, len(steps)) if not steps[i].get("skip")]
+    now -- never a string of overdue reminders one after another. `channel` = "wa" walks the WhatsApp rungs instead of the e-mail ones."""
+    left = [i for i in range(after + 1, len(steps)) if on_channel(steps[i], channel)]
     passed = [i for i in left if step_time(steps[i]) <= now]
     if passed:
         return passed[-1], now

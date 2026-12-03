@@ -847,6 +847,7 @@ def mount(app: FastAPI, *, authorised: Callable, connect: Callable, graph: Graph
     conn_ops.update(ops_forms.make_conn_ops(graph, vault, app_id, app_secrets))
     conn_ops.update(ops_partner.make_conn_ops(graph, vault, app_id))
     conn_ops.update(ops_email.make_conn_ops(vault))
+    conn_ops.update(ops_email.make_wa_ops(graph, vault, app_id))
     ops_usage.mount_realtime(app, authorised=authorised, connect=connect)
 
     def run(fn, with_conn: bool, tenant_id: str, data: dict, path: str = ""):

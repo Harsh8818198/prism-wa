@@ -17,6 +17,11 @@ the day after their deadline, from a list the owner keeps in Email Outreach. Onl
 The server never decides an invoice is paid. A reply from the customer stops all of their ladders (email_in._payment_reply) and the
 desktop puts them on "Call today"; only the owner resumes one (resume = true). A rung already sent is never sent again: the ladder only
 moves forward past the last rung that went, and the latest of several overdue rungs goes alone (email_out.ladder_next).
+
+Phase 3 (1-Dec-2026): a ladder can also reach the customer on WhatsApp, with a UPI QR (ladder_wa.py). An invoice may carry `to_phone`,
+`upi` ({vpa, name, amount, note, invoice, due}) and rungs that say "wa": true (and "email": false for a WhatsApp-only rung). The WhatsApp
+rungs keep their own pointer (wa_step), so the two channels never hold each other back; "{pay_link}" in a rung's text becomes the
+ladder's own pay page.
 """
 from __future__ import annotations
 
@@ -25,6 +30,7 @@ from datetime import datetime
 from typing import Optional
 
 from prism_wa import email_out as EO
+from prism_wa import ladder_wa as LW
 
 MAX_INVOICES = 500                  # one sync
 MAX_RUNGS = 8
@@ -56,23 +62,30 @@ def _rungs(raw) -> list:
         if not subject or not body:
             raise EO.EmailError("bad_ladder", "Reminder %s needs a subject and a text." % (i + 1))
         out.append({"at": at.isoformat(), "subject": subject, "body": body, "attach": bool(r.get("attach")),
-                    "skip": bool(r.get("skip")), "key": str(r.get("key") or i)[:40]})
+                    "skip": bool(r.get("skip")), "key": str(r.get("key") or i)[:40],
+                    "email": r.get("email", True) is not False, "wa": bool(r.get("wa"))})
     return out
 
 
 def _view(cur, tenant_id, row: tuple) -> dict:
-    eid, key, to_email, state, reason, reply, step, due, steps, updated = row
+    eid, key, to_email, state, reason, reply, step, due, steps, updated, to_phone, wa_step, wa_due, wa_note, token = row
     cur.execute("select step, subject, state, at from email_sends where enrolment_id = %s order by step", (eid,))
     sent = [{"step": s, "subject": subj, "state": st, "at": at, "key": (steps[s].get("key") if s < len(steps) else "")}
             for s, subj, st, at in cur.fetchall()]
     nxt = None
     if state == "active" and step < len(steps):
         nxt = {"step": step, "key": steps[step].get("key"), "at": due, "subject": steps[step].get("subject")}
-    return {"key": _bare(key), "to_email": to_email, "state": state, "stop_reason": reason, "reply": reply or "", "sent": sent, "next": nxt,
+    view = {"key": _bare(key), "to_email": to_email, "state": state, "stop_reason": reason, "reply": reply or "", "sent": sent, "next": nxt,
             "updated_at": updated}
+    if to_phone or wa_step >= 0:
+        view["wa"] = LW.view(cur, eid, steps, to_phone, wa_due, wa_note)
+    if token:
+        view["pay_url"] = LW.pay_url(token)
+    return view
 
 
-_COLS = "id, ext_key, to_email, state, stop_reason, reply_snippet, next_step, next_due_at, steps, updated_at"
+_COLS = ("id, ext_key, to_email, state, stop_reason, reply_snippet, next_step, next_due_at, steps, updated_at,"
+         " to_phone, wa_step, wa_due_at, wa_note, pay_token")
 
 
 def _bare(key: str) -> str:
@@ -116,32 +129,46 @@ def sync_one(cur, tenant_id, mb: dict, inv: dict, now: datetime, kind: str = "pa
     key = _key(inv.get("key"), kind)
     row = _row(cur, tenant_id, key)
     if not inv.get("active", True):
-        if row and row[3] == "active":
+        if row and (row[3] == "active" or row[12] is not None):        # e-mail still going, or a WhatsApp rung still to go
             reason = " ".join(str(inv.get("reason") or "stopped_by_you").split())[:40]
-            EO._finish(cur, tenant_id, row[0], "stopped", reason, now)
+            if row[3] == "active":
+                EO._finish(cur, tenant_id, row[0], "stopped", reason, now)
+            else:
+                cur.execute("update email_enrolments set state = 'stopped', stop_reason = %s, updated_at = %s where id = %s", (reason, now, row[0]))
+            cur.execute("update email_enrolments set wa_due_at = null where id = %s", (row[0],))
             EO._event(cur, tenant_id, row[0], "stopped", row[2], detail="payment reminders: %s" % reason)
         return _view(cur, tenant_id, _row(cur, tenant_id, key)) if row else {"key": _bare(key), "state": "none"}
+    phone, upi = LW.clean_phone(inv.get("to_phone")), LW.clean_upi(inv.get("upi"))
     email = EO.clean_email(inv.get("to_email"))
-    if not email:
+    if not email and not (phone and not inv.get("to_email")):
         raise EO.EmailError("bad_address", "%s is not an e-mail address." % (inv.get("to_email") or "The customer's address"))
     steps = _rungs(inv.get("rungs"))
+    if not email:                                   # WhatsApp only: no rung goes by e-mail
+        for s in steps:
+            s["email"] = False
+    if any(s["wa"] for s in steps) and not (phone and upi):
+        raise EO.EmailError("bad_whatsapp", "A WhatsApp reminder needs the customer's WhatsApp number and your UPI ID.")
     name = " ".join(str(inv.get("to_name") or "").split())[:120]
     if row is None:
         cur.execute("insert into email_enrolments (tenant_id, mailbox_id, kind, ext_key, sequence_name, to_email, to_name, company, steps,"
                     " next_step, next_due_at, state, started_at) values (%s, %s, %s, %s, %s, %s, %s, %s, %s, 0, null, 'active', %s) returning id",
                     (tenant_id, mb["id"], kind, key, KINDS[kind][1], email, name, str(inv.get("company") or "")[:200], json.dumps(steps),
                      now))
-        eid, state, reason = cur.fetchone()[0], "active", None
+        eid, state, reason, token, wa_step = cur.fetchone()[0], "active", None, None, -1
     else:
-        eid, state, reason = row[0], row[3], row[4]
+        eid, state, reason, token, wa_step = row[0], row[3], row[4], row[14], row[11]
         held = state == "stopped" and reason in CUSTOMER_STOPS and not inv.get("resume")
         cur.execute("update email_enrolments set mailbox_id = %s, to_email = %s, to_name = %s, steps = %s, updated_at = %s"
                     + ("" if held else ", state = 'active', stop_reason = null, finished_at = null, attempts = 0")
                     + (", reply_snippet = null" if inv.get("resume") else "") + " where id = %s",
                     (mb["id"], email, name, json.dumps(steps), now, eid))
         if held:
+            _pay(cur, eid, steps, phone, upi, token, wa_step, now, held=True)
             _files(cur, tenant_id, eid, inv.get("files"))
             return _view(cur, tenant_id, _row(cur, tenant_id, key))
+    if inv.get("resume"):
+        cur.execute("update email_enrolments set wa_note = null where id = %s", (eid,))
+    steps = _pay(cur, eid, steps, phone, upi, token, wa_step, now)
     _files(cur, tenant_id, eid, inv.get("files"))
     found, due = EO.ladder_next(steps, _sent_upto(cur, eid), now)
     if found is None:
@@ -150,6 +177,23 @@ def sync_one(cur, tenant_id, mb: dict, inv: dict, now: datetime, kind: str = "pa
     else:
         cur.execute("update email_enrolments set next_step = %s, next_due_at = %s, updated_at = %s where id = %s", (found, due, now, eid))
     return _view(cur, tenant_id, _row(cur, tenant_id, key))
+
+
+def _pay(cur, eid, steps: list, phone: Optional[str], upi: Optional[dict], token: Optional[str], wa_step: int, now: datetime,
+         held: bool = False) -> list:
+    """The WhatsApp half of a ladder: the number, the UPI request, the pay page and when the next WhatsApp rung is due. Returns the rungs
+    with "{pay_link}" filled in (they are stored that way). A ladder the customer stopped (`held`) keeps its pay page but sends nothing."""
+    if upi and not token:
+        token = LW.new_token()
+    if upi and EO.public_url():
+        upi = dict(upi, base=EO.public_url())          # the worker may not know this server's address (LW.pay_url)
+    steps = LW.fill_pay_link(steps, LW.pay_url(token) if (upi and token) else "", upi)
+    due = None
+    if phone and upi and not held:
+        _found, due = EO.ladder_next(steps, wa_step, now, "wa")
+    cur.execute("update email_enrolments set to_phone = %s, upi = %s, pay_token = coalesce(pay_token, %s), wa_due_at = %s, steps = %s"
+                " where id = %s", (phone, json.dumps(upi) if upi else None, token if upi else None, due, json.dumps(steps), eid))
+    return steps
 
 
 def sync(cur, tenant_id, d: dict, now: Optional[datetime] = None, kind: str = "payment") -> dict:
