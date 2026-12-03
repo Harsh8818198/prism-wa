@@ -24,7 +24,7 @@ from typing import Optional
 
 from psycopg2.extras import Json
 
-from prism_wa import ai_agent, ai_knowledge, campaigns, coexistence, commerce, consent, flow_engine, forms, inbox, integrations, jobs, media, payments, send, webhooks_out
+from prism_wa import ai_agent, ai_knowledge, campaigns, coexistence, commerce, consent, flow_engine, forms, inbox, integrations, jobs, ladder_wa, media, payments, send, webhooks_out
 from prism_wa.jobs import Defer, utcnow
 
 log = logging.getLogger("prism_wa.ingest")
@@ -144,6 +144,7 @@ def on_message(cur, tenant_id, event: dict) -> None:
                                                      event_raw=event["raw"], wamid=wamid or "", canonical=c))
     keyword = _honour_keywords(cur, tenant_id, contact_id, c, wamid, when)
     campaigns.handle_button_payload(cur, tenant_id, c)       # a campaign's quick-reply button counts as a click
+    _safely(cur, "payment_reply", lambda: ladder_wa.on_message(cur, tenant_id, c, when))   # an answer to a payment reminder stops it
     if keyword is None and msg_type != "reaction":
         # a flow answers first, then an AI agent; the welcome / off-hours message is only for chats a bot did not take
         if not _bots_answer(cur, tenant_id, contact_id, conversation_id, c, when):

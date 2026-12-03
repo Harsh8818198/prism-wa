@@ -399,6 +399,20 @@ with the app closed (`prism_wa/email_out.py`, `email_in.py`, routes in `ops_emai
 * **Unsubscribe link:** every mail carries a one-click unsubscribe link (RFC 8058) to `https://<this service>/u/<token>` when the service
   knows its public address: `PUBLIC_URL`, or `RENDER_EXTERNAL_URL`, which Render sets by itself. Without either, only the mailto header
   goes. The page asks before it unsubscribes (a link scanner's GET changes nothing).
+* **Payment reminders on WhatsApp (1-Dec-2026, `ladder_wa.py`, migration 0033):**
+  - A payment reminder the owner ticks for WhatsApp goes out as the approved utility template `prism_payment_due`, from the
+    workspace's one WhatsApp number. The header is a UPI QR for the amount pending, with a Pay by UPI button (`/pay/<token>`) and the
+    quick replies Already paid and Call me.
+  - Prerequisites:
+    - The workspace has exactly one number.
+    - The template is approved. The desktop's "Send the message to Meta" calls `email/payments/whatsapp_setup`, which needs
+      `WA_APP_ID` and the token key to upload the sample QR.
+    - The gateway knows its public address (`PUBLIC_URL` or `RENDER_EXTERNAL_URL`). The address is written down with each invoice at
+      sync, so a separate worker does not need it.
+  - Until all three hold, the reminder waits an hour and tries again, and the desktop shows why.
+  - The QR is drawn by `segno` (requirements.txt, pure Python).
+  - Plain UPI gives no payment confirmation, so the server never marks anything paid. A button or any message from that number
+    stops the reminders.
 
 ## 5b. Connect a number
 

@@ -9,3 +9,5 @@ uvicorn==0.25.0
 psycopg2-binary==2.9.12
 # AES-GCM for the encrypted per-customer Meta tokens (prism_wa/vault.py).
 cryptography==43.0.3
+# The UPI QR of a payment reminder (prism_wa/ladder_wa.py): pure Python, no Pillow.
+segno==1.6.1

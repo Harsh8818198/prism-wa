@@ -5,11 +5,13 @@
     email/mailboxes   list  connect  update  delete
     email/blasts      create  list  get  people  pause  resume  stop  test
     email/payments    sync  list      (Email inquiry automation's payment reminders, email_pay.py)
+    email/payments    whatsapp  whatsapp_setup   (can they go on WhatsApp; submit the reminder template to Meta: ladder_wa.py)
     email/reminders   sync  list      (Email Outreach's deadline reminders, the same engine)
 """
 from __future__ import annotations
 
 from prism_wa import email_out as EO
+from prism_wa import ladder_wa as LW
 from prism_wa import email_pay as EP
 from prism_wa.ops_common import jsonable, need
 
@@ -60,6 +62,10 @@ def payments_list(cur, t, d):
     return {"ladders": jsonable(EP.list_ladders(cur, t, d))}
 
 
+def payments_whatsapp(cur, t, d):
+    return {"whatsapp": LW.status(cur, t)}
+
+
 def reminders_sync(cur, t, d):
     need(d, "invoices")
     return jsonable(EP.sync(cur, t, d, kind="reminder"))
@@ -90,6 +96,7 @@ OPS = {
     "/internal/email/blasts/stop": _state("stopped"),
     "/internal/email/payments/sync": payments_sync,
     "/internal/email/payments/list": payments_list,
+    "/internal/email/payments/whatsapp": payments_whatsapp,
     "/internal/email/reminders/sync": reminders_sync,
     "/internal/email/reminders/list": reminders_list,
 }
@@ -111,3 +118,10 @@ def make_conn_ops(vault, *, test=None, smtp_factory=None) -> dict:
         with conn.cursor() as cur:
             return EO.send_test(cur, t, vault, d, **({"smtp_factory": smtp_factory} if smtp_factory else {}))
     return {"/internal/email/mailboxes/connect": connect, "/internal/email/blasts/test": send_test}
+
+
+def make_wa_ops(graph, vault, app_id: str = "") -> dict:
+    """Submitting the payment reminder template needs Meta: the graph client, the token key and the app."""
+    def whatsapp_setup(conn, t, d):
+        return {"whatsapp": LW.setup(conn, graph=graph, vault=vault, app_id=app_id, tenant_id=t)}
+    return {"/internal/email/payments/whatsapp_setup": whatsapp_setup}
