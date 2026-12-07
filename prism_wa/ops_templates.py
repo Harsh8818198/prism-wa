@@ -3,12 +3,13 @@
     templates   library (by industry)   upload_sample (a header picture / video / document for Meta's review)
                 generate  rewrite       (the language model writes, we check)
                 stats                   (what each template has done: sent, delivered, read, failed, clicked)
+                copy                    (approved templates of the business's old account, recreated here by Meta)
 """
 from __future__ import annotations
 
 import uuid
 
-from prism_wa import ai_agent, media, template_ai, template_library, templates
+from prism_wa import ai_agent, media, template_ai, template_copy, template_library, templates
 from prism_wa.ops_common import jsonable, need
 
 SAMPLE_KINDS = {"image": "image", "video": "video", "document": "document"}
@@ -88,7 +89,15 @@ def make_conn_ops(graph, vault, app_id: str) -> dict:
             _meta, token = templates._waba_token(cur, vault, t, wabas[0][0])
         handle = graph.resumable_upload(token, app_id, asset["filename"], asset["mime"], data)
         return {"handle": handle, "asset_id": str(asset["id"]), "kind": asset["kind"]}
-    return {"/internal/templates/upload_sample": t_upload_sample}
+    def t_copy(conn, t, d):
+        """Recreate the approved templates of the business's old account in the connected one (see template_copy)."""
+        need(d, "source_waba_id")
+        if vault is None:
+            raise LookupError("template submission is not set up on this server (no token key)")
+        return template_copy.copy_templates(conn, graph=graph, vault=vault, tenant_id=t, source_waba_id=d["source_waba_id"],
+                                            access_token=d.get("access_token") or "", waba_row_id=d.get("waba_id"),
+                                            page=d.get("page") or 0)
+    return {"/internal/templates/upload_sample": t_upload_sample, "/internal/templates/copy": t_copy}
 
 
 OPS = {"/internal/templates/library": templates_library, "/internal/templates/generate": templates_generate,

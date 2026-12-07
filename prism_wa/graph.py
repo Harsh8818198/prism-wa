@@ -207,6 +207,11 @@ class Graph:
     def create_template(self, token: str, waba_id: str, body: dict) -> dict:
         return self._call("POST", "%s/message_templates" % waba_id, token=token, body=body)
 
+    def migrate_templates(self, token: str, waba_id: str, source_waba_id: str, *, page: int = 0, count: int = 200) -> dict:
+        """Have Meta recreate another account's approved templates in `waba_id`. Both must belong to one business."""
+        return self._call("POST", "%s/migrate_message_templates" % waba_id, token=token,
+                          query={"source_waba_id": source_waba_id, "page_number": page, "count": count})
+
     def delete_template(self, token: str, waba_id: str, name: str, hsm_id: str = "") -> dict:
         """Delete a template. By name alone Meta removes EVERY language of it; with `hsm_id` only that one."""
         query = {"name": name}
