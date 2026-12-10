@@ -580,3 +580,47 @@ class TestSafety:
         [m] = Smtp.sent
         assert (m["To"], m["Subject"]) == ("me@orena.in", "[Test] Price list for Asha") and len(list(m.iter_attachments())) == 1
         assert world.db.one("select count(*) from email_sends") == 0         # not counted, not logged
+
+
+# ── versions: several wordings of one send (10-Dec-2026) ─────────────────────
+
+V = [{"subject": "Price list for {name}", "body": "Dear {name},\n\nOur new price list is attached."},
+     {"subject": "{name}, our new prices", "body": "Hello {name},\n\nThe new price list is attached."}]
+
+
+class TestVersions:
+    def test_each_person_gets_the_version_the_app_chose_with_their_name(self, world):
+        mb = world.mailbox()
+        out = world.blast(mb, [{**person("a@acme.in", "Asha"), "version": 1}, {**person("b@acme.in", "Ravi"), "version": 0}], versions=V)
+        run(world, T0, 2)
+        a, b = Smtp.sent
+        assert (a["Subject"], b["Subject"]) == ("Asha, our new prices", "Price list for Ravi")
+        assert "Hello Asha," in a.get_body(("plain",)).get_content()
+        assert world.get(out)["versions"] == 2
+
+    def test_no_choice_means_one_at_random_and_follow_ups_reply_to_the_persons_own_subject(self, world, monkeypatch):
+        monkeypatch.setattr(EO.random, "randrange", lambda n: 1)
+        mb = world.mailbox()
+        world.blast(mb, [person("a@acme.in", "Asha")], versions=V, followups=FOLLOW)
+        world.send(MONDAY)
+        world.send(MONDAY + timedelta(days=3, minutes=1))
+        first, second = Smtp.sent
+        assert first["Subject"] == "Asha, our new prices" and second["Subject"] == "Re: Asha, our new prices"
+
+    def test_a_send_without_versions_is_as_before(self, world):
+        mb = world.mailbox()
+        out = world.blast(mb, [person("a@acme.in", "Asha")])
+        run(world, T0, 1)
+        assert Smtp.sent[0]["Subject"] == "Price list for Asha" and world.get(out)["versions"] == 1
+
+    def test_bad_versions_are_refused(self, world):
+        mb = world.mailbox()
+        for bad in ([{"subject": "x"}], V * 5, "two", [{"subject": "", "body": "b"}]):
+            with pytest.raises(EO.EmailError):
+                world.blast(mb, [person("a@acme.in")], versions=bad)
+
+    def test_an_out_of_range_choice_falls_back_to_one_of_the_versions(self, world):
+        mb = world.mailbox()
+        world.blast(mb, [{**person("a@acme.in", "Asha"), "version": 9}, {**person("b@acme.in", "Ravi"), "version": True}], versions=V)
+        run(world, T0, 2)
+        assert {m["Subject"] for m in Smtp.sent} <= {"Price list for Asha", "Asha, our new prices", "Price list for Ravi", "Ravi, our new prices"}
