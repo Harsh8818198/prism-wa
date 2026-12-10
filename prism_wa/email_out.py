@@ -57,6 +57,7 @@ MAX_BODY = 50_000
 MAX_FILES_BYTES = 10 * 1024 * 1024             # attachments of one blast, together
 MAX_ATTEMPTS = 3
 MAX_FOLLOWUPS = 3
+MAX_VERSIONS = 8                               # wordings of one send; each person gets one (10-Dec-2026)
 BOUNCE_MIN_SAMPLE = 10                         # the bounce limit is only judged once this many have been tried
 ALL_DAYS = (0, 1, 2, 3, 4, 5, 6)               # Monday = 0
 REAP_AFTER = timedelta(minutes=15)
@@ -486,9 +487,30 @@ def _followups(raw) -> list:
     return out
 
 
-def _steps_for(subject: str, body: str, followups: list, name: str) -> list:
-    """Everything one person gets: the first mail, then each follow-up on its day (days counted from the first mail)."""
-    steps, day = [{"after_days": 0, "subject": fill(subject, name), "body": fill(body, name)}], 0
+def _versions(raw) -> list:
+    """The wordings of one send (10-Dec-2026): [{"subject", "body"}], at most MAX_VERSIONS. None given = one, the send's own."""
+    if raw in (None, []):
+        return []
+    if not isinstance(raw, list) or len(raw) > MAX_VERSIONS:
+        raise EmailError("bad_versions", "At most %s versions of the message." % MAX_VERSIONS)
+    out = []
+    for v in raw:
+        v = v if isinstance(v, dict) else {}
+        subject = " ".join(str(v.get("subject") or "").split())[:300]
+        body = str(v.get("body") or "").strip()[:MAX_BODY]
+        if not subject or not body:
+            raise EmailError("bad_versions", "Every version needs a subject and a message.")
+        out.append({"subject": subject, "body": body})
+    return out
+
+
+def _steps_for(subject: str, body: str, followups: list, name: str, version: Optional[int] = None) -> list:
+    """Everything one person gets: the first mail, then each follow-up on its day (days counted from the first mail). `version` is noted
+    on the first mail when the send has several wordings."""
+    first = {"after_days": 0, "subject": fill(subject, name), "body": fill(body, name)}
+    if version is not None:
+        first["version"] = version
+    steps, day = [first], 0
     for f in followups:
         day += f["after_days"]
         steps.append({"after_days": day, "subject": fill(f["subject"], name), "body": fill(f["body"], name)})
@@ -509,6 +531,16 @@ def _pace(d: dict) -> dict:
     return out
 
 
+def _version_of(person: dict, versions: list) -> Optional[int]:
+    """Which wording a person gets: the one the app chose (balanced over the list), else one at random."""
+    if not versions:
+        return None
+    v = person.get("version")
+    if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < len(versions):
+        return v
+    return random.randrange(len(versions))
+
+
 def create_blast(cur, tenant_id, d: dict, now: Optional[datetime] = None) -> dict:
     """One message to a list on a mailbox, with up to MAX_FOLLOWUPS follow-ups, on its own schedule. Also sets the account's pace (daily
     cap, gap range) when given. Returns {"blast": {...}, "skipped": [{"email", "reason"}]}."""
@@ -524,6 +556,7 @@ def create_blast(cur, tenant_id, d: dict, now: Optional[datetime] = None) -> dic
     if len(people) > MAX_RECIPIENTS:
         raise EmailError("too_many", "At most %s people in one send." % MAX_RECIPIENTS)
     files = _files(d.get("files"))
+    versions = _versions(d.get("versions"))
     schedule = _schedule(d)
     followups = _followups(d.get("followups"))
     try:
@@ -551,7 +584,7 @@ def create_blast(cur, tenant_id, d: dict, now: Optional[datetime] = None) -> dic
             skipped.append({"email": email, "reason": "never mail again (%s)" % blocked[email]})
         else:
             seen.add(email)
-            rows.append((email, " ".join(str(p.get("name") or "").split())[:120]))
+            rows.append((email, " ".join(str(p.get("name") or "").split())[:120], _version_of(p, versions)))
     if not rows:
         raise EmailError("nobody", "Nobody left to send to: %s." % "; ".join("%s (%s)" % (s["email"], s["reason"]) for s in skipped[:3]))
     cur.execute("insert into email_blasts (tenant_id, mailbox_id, subject, body, list_name, copy_to_sent, start_at, total, days, start_hour,"
@@ -564,8 +597,9 @@ def create_blast(cur, tenant_id, d: dict, now: Optional[datetime] = None) -> dic
     for name, mime, data in files:
         cur.execute("insert into email_blast_files (tenant_id, blast_id, name, mime, data) values (%s, %s, %s, %s, %s)",
                     (tenant_id, blast_id, name, mime, data))
-    for email, name in rows:
-        steps = _steps_for(subject, body, followups, name)
+    for email, name, v in rows:
+        steps = (_steps_for(versions[v]["subject"], versions[v]["body"], followups, name, v) if versions
+                 else _steps_for(subject, body, followups, name))
         cur.execute("insert into email_enrolments (tenant_id, mailbox_id, blast_id, to_email, to_name, steps, next_due_at, started_at, unsub_token)"
                     " values (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (tenant_id, mb["id"], blast_id, email, name, json.dumps(steps), start, start, secrets.token_urlsafe(18)))
@@ -588,10 +622,12 @@ def _blast_view(cur, row: tuple) -> dict:
                 " count(*) filter (where e.reply_snippet is not null),"
                 " count(*) filter (where e.stop_reason = 'said_stop'),"
                 " count(*) filter (where e.stop_reason = 'auto_replied'),"
-                " max(jsonb_array_length(e.steps))"
+                " max(jsonb_array_length(e.steps)),"
+                " count(distinct e.steps->0->>'version')"
                 " from email_enrolments e where e.blast_id = %s", (b["id"],))
     (b["waiting"], b["in_followups"], b["bounced"], b["failed"], b["cancelled"], b["replied"], b["unsubscribed"], b["auto_replied"],
-     steps) = cur.fetchone()
+     steps, versions) = cur.fetchone()
+    b["versions"] = max(1, versions or 0)
     b["followups"] = max(0, (steps or 1) - 1)
     cur.execute("select count(*) filter (where s.step = 0 and s.state in ('sent', 'unknown')),"
                 " count(*) filter (where s.step > 0 and s.state in ('sent', 'unknown'))"
