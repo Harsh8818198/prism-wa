@@ -30,6 +30,7 @@ from prism_wa import (ads, ai_agent, audit, coexistence, commerce, form_endpoint
 from prism_wa.graph import Graph, GraphError
 from prism_wa import capi
 from prism_wa import email_out, ops_email
+from prism_wa import admin_activity
 from prism_wa.ops_common import refuse
 from prism_wa.llm import LLMError
 from prism_wa.vault import Vault
@@ -849,6 +850,7 @@ def mount(app: FastAPI, *, authorised: Callable, connect: Callable, graph: Graph
     conn_ops.update(ops_email.make_conn_ops(vault))
     conn_ops.update(ops_email.make_wa_ops(graph, vault, app_id))
     ops_usage.mount_realtime(app, authorised=authorised, connect=connect)
+    admin_activity.mount(app, authorised=authorised, connect=connect)    # the licence console's WhatsApp page
 
     def run(fn, with_conn: bool, tenant_id: str, data: dict, path: str = ""):
         conn = connect()
