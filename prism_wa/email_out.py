@@ -290,7 +290,7 @@ def connect_mailbox(cur, tenant_id, vault, d: dict, *, test: Optional[Callable] 
     cur.execute("select " + ", ".join(_MAILBOX_COLS) + " from email_mailboxes where tenant_id = %s and lower(address) = %s", (tenant_id, address))
     row = cur.fetchone()
     current = dict(zip(_MAILBOX_COLS, row)) if row else None
-    mailbox_id = current["id"] if current else uuid.uuid4()
+    mailbox_id = current["id"] if current else str(uuid.uuid4())      # text: psycopg2 can't adapt a UUID object
     blob, ver = vault.encrypt(password, context=_context(mailbox_id))
     fields = {**login, **_settings(d, current), "secret_enc": blob, "secret_ver": ver, "inbox_error": inbox_error}
     if current:

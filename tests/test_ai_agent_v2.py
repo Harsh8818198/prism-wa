@@ -838,3 +838,8 @@ def test_a_profile_is_drafted_over_the_route_or_refused_when_there_is_no_model(a
     assert w.db.one("select count(*) from ai_usage where kind = 'aux' and agent_id is null") == 1
     ai_agent.configure(None)
     assert api.post("/internal/ai/agents/draft_profile", url="https://shakti.example").json()["error"] == "ai_not_configured"
+def test_adding_a_website_works_on_the_live_database_setup(world, request):
+    aid, tid = str(world.agent()), str(world.tid)
+    request.getfixturevalue("as_live")                  # from here on as the live server is: ids are text
+    started = in_db(world, lambda cur: ai_knowledge.add_site(cur, tid, aid, "https://shakti.example/"))
+    assert started["knowledge_id"]

@@ -359,7 +359,7 @@ def _enrol_new(cur, a: dict, now: datetime) -> int:
                     " where c.tenant_id = %s and %s = any(coalesce(c.tags, '{}')) and c.opt_out = false and c.blocked = false and (c.phone is not null or c.bsuid is not null)"
                     " on conflict do nothing", (a["id"], tenant_id, due, now, tenant_id, trig["tag"]))
     elif trig["type"] == "opt_in":
-        cur.execute("insert into auto_enrolments (auto_id, contact_id, tenant_id, step, next_at, started_at) select distinct %s, c.id, %s, 0, %s, %s from consent_ledger l"
+        cur.execute("insert into auto_enrolments (auto_id, contact_id, tenant_id, step, next_at, started_at) select distinct %s::uuid, c.id, %s::uuid, 0, %s, %s from consent_ledger l"
                     " join contacts c on c.id = l.contact_id where l.tenant_id = %s and l.action = 'opt_in' and l.at >= %s and c.opt_out = false and c.blocked = false"
                     " and (c.phone is not null or c.bsuid is not null) on conflict do nothing", (a["id"], tenant_id, due, now, tenant_id, cfg.get("since") or a["created_at"]))
     else:
