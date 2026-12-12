@@ -428,6 +428,15 @@ def test_opting_in_after_the_drip_is_on_starts_it(world):
     assert world.sent_to() == ["919800100002"]
 
 
+def test_opting_in_starts_the_drip_on_the_live_database_setup(world, request):
+    aid = world.do(autos.create, "drip", "Welcome", drip_config(trigger={"type": "opt_in"}))
+    world.do(autos.set_enabled, aid, True, now=at(2026, 10, 1))
+    after = world.person("After", "919800100002")
+    world.db.q("insert into consent_ledger (tenant_id, contact_id, action, source, at) values (%s, %s, 'opt_in', 'keyword', %s)", (world.tid, after, at(2026, 10, 2)))
+    request.getfixturevalue("as_live")                  # the worker reads every id back from the database as text
+    world.run(at(2026, 10, 2, 12))
+    assert world.sent_to() == ["919800100002"]
+
 # ── looking at them ──────────────────────────────────────────────────────────
 
 def test_the_list_counts_what_was_sent_skipped_and_who_is_still_in_a_drip(world):

@@ -624,3 +624,13 @@ class TestVersions:
         world.blast(mb, [{**person("a@acme.in", "Asha"), "version": 9}, {**person("b@acme.in", "Ravi"), "version": True}], versions=V)
         run(world, T0, 2)
         assert {m["Subject"] for m in Smtp.sent} <= {"Price list for Asha", "Asha, our new prices", "Price list for Ravi", "Ravi, our new prices"}
+def test_a_new_mailbox_is_kept_on_the_live_database_setup(world, as_live):
+    conn = world.conn()
+    try:
+        with conn.cursor() as cur:                      # the live server hands every id over as text
+            d = {"address": "harsh@orena.in", "password": PASSWORD, "smtp_host": "smtpout.secureserver.net"}
+            mb = EO.connect_mailbox(cur, str(world.tid), world.vault, d, test=lambda login, pw: None, inbox=lambda login, pw: "")
+        conn.commit()
+    finally:
+        conn.close()
+    assert mb["address"] == "harsh@orena.in"

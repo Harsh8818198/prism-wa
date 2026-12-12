@@ -90,7 +90,7 @@ def add_site(cur, tenant_id, agent_id, url: str, max_pages: int = DEFAULT_PAGES,
     max_pages = max(1, min(int(max_pages or DEFAULT_PAGES), MAX_PAGES))
     group = uuid.uuid4()
     kid = ai_agent.add_knowledge(cur, tenant_id, agent_id, title or url[:100], url, kind="url", source=url, status="processing")
-    cur.execute("update ai_knowledge set group_id = %s where id = %s", (group, kid))
+    cur.execute("update ai_knowledge set group_id = %s where id = %s", (str(group), kid))      # psycopg2 cannot adapt a UUID object
     jobs.enqueue(cur, tenant_id, "ai_crawl", {"knowledge_id": str(kid), "agent_id": str(agent_id), "url": url, "group_id": str(group), "max_pages": max_pages}, "ai_crawl:%s" % kid)
     return {"knowledge_id": kid, "group_id": group}
 

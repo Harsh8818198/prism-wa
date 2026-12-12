@@ -176,3 +176,13 @@ def migrated(make_db):
     db = make_db("live")
     db.apply()
     return db
+
+
+@pytest.fixture
+def as_live(monkeypatch):
+    """The live server never calls psycopg2.extras.register_uuid(), this file does: a UUID object handed to a query works in every other
+    test and fails in production with "can't adapt type 'UUID'" (12-Dec-2026, connecting a mailbox)."""
+    import uuid as _uuid
+    monkeypatch.delitem(psycopg2.extensions.adapters, (_uuid.UUID, psycopg2.extensions.ISQLQuote))
+    for oid in (2950, 2951):                            # uuid and uuid[] come back as text there
+        monkeypatch.delitem(psycopg2.extensions.string_types, oid)
