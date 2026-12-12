@@ -26,7 +26,7 @@ from prism_wa.graph import Graph, GraphError
 from prism_wa.jobs import utcnow
 from prism_wa.vault import Vault
 
-SCOPES = ("ads_management", "ads_read", "business_management", "pages_show_list", "pages_read_engagement", "pages_manage_ads", "leads_retrieval")
+SCOPES = ("ads_management", "ads_read", "business_management", "pages_show_list", "pages_read_engagement", "pages_manage_ads")
 DIALOG = "https://www.facebook.com/v25.0/dialog/oauth"
 LIFE = timedelta(minutes=30)
 
