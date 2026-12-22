@@ -4,6 +4,7 @@ It answers "is this customer using it, and is anything broken?" with counts, the
 Meta last said about their number (quality, daily limit) and which of their templates Meta turned down or paused. It never returns the
 words of a message, a contact's name or a contact's phone number. Read only, and only the licence server can ask (the internal token):
 no customer route leads here. (Asking Meta about a number afresh is the existing /internal/numbers/refresh.)
+`/internal/admin/email-counts` is the same for the e-mail this server sent for one workspace: how many, never to whom.
 """
 from __future__ import annotations
 
@@ -121,6 +122,20 @@ def timeline(cur, tenant_id: str, since: datetime) -> list:
     return lines[:MAX_LINES]
 
 
+def email_counts(cur, tenant_id: str, since: datetime) -> dict:
+    """What Prism's server sent for one workspace since `since`: outreach, payment and deadline reminders together. Counts only.
+    Replies, bounces and stop requests are counted by person, so one chatty person is one reply."""
+    cur.execute("select count(*) filter (where state in ('sent', 'unknown')), count(*) filter (where state = 'failed'),"
+                " max(at) filter (where state in ('sent', 'unknown')) from email_sends where tenant_id = %s and at >= %s",
+                (tenant_id, since))
+    sent, failed, last = cur.fetchone()
+    cur.execute("select kind, count(distinct lower(to_email)) from email_events"
+                " where tenant_id = %s and at >= %s and kind in ('replied', 'bounced', 'said_stop') group by kind", (tenant_id, since))
+    people = dict(cur.fetchall())
+    return {"sent": sent, "failed": failed, "replied": people.get("replied", 0), "bounced": people.get("bounced", 0),
+            "said_stop": people.get("said_stop", 0), "last_sent_at": _epoch(last)}
+
+
 def report(cur, *, days: int, tenant_id: str = "", now: Optional[datetime] = None) -> dict:
     since = (now or utcnow()) - timedelta(days=days)
     out = {"days": days, "workspaces": workspaces(cur, since)}
@@ -131,20 +146,20 @@ def report(cur, *, days: int, tenant_id: str = "", now: Optional[datetime] = Non
 
 def mount(app: FastAPI, *, authorised: Callable, connect: Callable) -> None:
 
-    def look(days: int, tenant_id: str) -> dict:
+    def read_only(ask: Callable) -> dict:
         conn = connect()
         try:
             with conn.cursor() as cur:
                 cur.execute("set transaction read only")
-                return report(cur, days=days, tenant_id=tenant_id)
+                return ask(cur)
         finally:
             conn.rollback()
             conn.close()
 
-    @app.post("/internal/admin/activity")
-    async def admin_activity(request: Request):
+    async def asked(request: Request) -> tuple:
+        """(days, tenant_id, None), or (0, "", the answer to send back instead)."""
         if not authorised(request):
-            return await refuse(request)
+            return 0, "", await refuse(request)
         try:
             data = await request.json()
         except ValueError:
@@ -154,6 +169,23 @@ def mount(app: FastAPI, *, authorised: Callable, connect: Callable) -> None:
             days = max(1, min(int(data.get("days") or 7), MAX_DAYS))
             tenant_id = str(uuid.UUID(str(data["tenant_id"]))) if data.get("tenant_id") else ""
         except (TypeError, ValueError):
-            return JSONResponse({"ok": False, "error": "bad_request", "message": "days must be a number and tenant_id a workspace id"},
-                                status_code=400)
-        return {"ok": True, **await run_in_threadpool(look, days, tenant_id)}
+            return 0, "", JSONResponse({"ok": False, "error": "bad_request",
+                                        "message": "days must be a number and tenant_id a workspace id"}, status_code=400)
+        return days, tenant_id, None
+
+    @app.post("/internal/admin/activity")
+    async def admin_activity(request: Request):
+        days, tenant_id, no = await asked(request)
+        if no is not None:
+            return no
+        return {"ok": True, **await run_in_threadpool(read_only, lambda cur: report(cur, days=days, tenant_id=tenant_id))}
+
+    @app.post("/internal/admin/email-counts")
+    async def admin_email_counts(request: Request):
+        days, tenant_id, no = await asked(request)
+        if no is not None:
+            return no
+        if not tenant_id:
+            return JSONResponse({"ok": False, "error": "bad_request", "message": "tenant_id is required"}, status_code=400)
+        since = utcnow() - timedelta(days=days)
+        return {"ok": True, "days": days, **await run_in_threadpool(read_only, lambda cur: email_counts(cur, tenant_id, since))}
