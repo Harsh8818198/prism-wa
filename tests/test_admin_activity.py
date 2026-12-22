@@ -110,3 +110,40 @@ def test_a_bad_request_is_refused(migrated, meta, vault):
     c = make_client(migrated, meta, vault)
     assert c.post(URL, headers=AUTH, json={"days": "soon"}).status_code == 400
     assert c.post(URL, headers=AUTH, json={"tenant_id": "not-a-uuid"}).status_code == 400
+
+
+def mail_workspace(db):
+    """One mailbox, two people, three sends and the replies to them."""
+    tenant, _ = H.onboard(db)
+    box = db.one("insert into email_mailboxes (tenant_id, address, smtp_host, smtp_port, smtp_security, username, secret_enc, secret_ver)"
+                 " values (%s, 'sales@shop.example', 'smtp.shop.example', 465, 'ssl', 'sales', %s, 1) returning id", (tenant, b"x"))
+
+    def person(address):
+        return db.one("insert into email_enrolments (tenant_id, mailbox_id, to_email, steps) values (%s, %s, %s, %s) returning id",
+                      (tenant, box, address, Json([])))
+
+    a, b = person("a@client.example"), person("b@client.example")
+    for eid, step, state, ago in ((a, 0, "sent", 1), (a, 1, "failed", 1), (b, 0, "unknown", 2), (b, 1, "sent", 40)):
+        db.q("insert into email_sends (tenant_id, enrolment_id, mailbox_id, step, message_id, subject, state, at)"
+             " values (%s, %s, %s, %s, %s, 'SECRET SUBJECT', %s, %s)",
+             (tenant, eid, box, step, "<%s-%s@x>" % (eid, step), state, utcnow() - timedelta(days=ago)))
+    for eid, kind, to in ((a, "replied", "a@client.example"), (a, "replied", "A@client.example"), (b, "bounced", "b@client.example")):
+        db.q("insert into email_events (tenant_id, enrolment_id, kind, to_email) values (%s, %s, %s, %s)", (tenant, eid, kind, to))
+    return tenant
+
+
+def test_email_counts_are_numbers_only(migrated, meta, vault):
+    tenant = mail_workspace(migrated)
+    client = make_client(migrated, meta, vault)
+    r = client.post("/internal/admin/email-counts", headers=AUTH, json={"days": 7, "tenant_id": str(tenant)})
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert (got["sent"], got["failed"], got["replied"], got["bounced"], got["said_stop"]) == (2, 1, 1, 1, 0)
+    assert got["last_sent_at"]
+    assert "client.example" not in r.text and "SECRET" not in r.text
+
+
+def test_email_counts_need_the_token_and_a_workspace(migrated, meta, vault):
+    client = make_client(migrated, meta, vault)
+    assert client.post("/internal/admin/email-counts", json={"tenant_id": "11111111-1111-4111-8111-111111111111"}).status_code in (401, 403)
+    assert client.post("/internal/admin/email-counts", headers=AUTH, json={}).status_code == 400
