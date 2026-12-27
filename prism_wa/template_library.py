@@ -509,6 +509,182 @@ _MORE = [
                                                      "zero_tap_terms_accepted": True}]}]},
 ]
 
+# ── the kinds AiSensy's industry pages list that we did not have (7-Dec-2026). Our own words, from the use case only. ─────
+_MORE += [
+    # retail and e-commerce
+    _t("upsell_offer", "Upgrade suggestion", "Retail and e-commerce", M,
+       "Hello {{1}}, since you chose {{2}}, you may also like the larger {{3}}. Reply if you would like us to share "
+       "the details.", ("Asha", "the work desk", "executive desk"), buttons=(("qr", "Share details"), STOP)),
+    _t("cross_sell_offer", "Goes well with your purchase", "Retail and e-commerce", M,
+       "Hello {{1}}, customers who bought {{2}} often add {{3}} along with it. Would you like to see it before your "
+       "next order?", ("Asha", "a work desk", "a drawer unit"), buttons=(("qr", "Show me"), STOP)),
+    _t("birthday_discount", "Birthday discount", "Retail and e-commerce", M,
+       "Hello {{1}}, happy birthday from all of us. Here is {{2}} off on your next order, valid until {{3}}. We hope "
+       "you have a lovely day.", ("Asha", "10 percent", "15 December"), buttons=(STOP,)),
+    _t("product_details", "Product details you asked for", "Retail and e-commerce", M,
+       "Hello {{1}}, here are the details of {{2}} that you asked about: the price is {{3}} and it is available now. "
+       "Reply if you want to order it.", ("Asha", "the steel almirah", "Rs 8,500"),
+       buttons=(("qr", "Order it"), ("qr", "Ask a question"))),
+    _t("order_confirmed_addon", "Order confirmed, with an add-on", "Retail and e-commerce", M,
+       "Hello {{1}}, your order {{2}} is confirmed. If you add {{3}} before we pack it, it will travel in the same "
+       "parcel.", ("Asha", "ORD-1042", "a cleaning kit"), buttons=(("qr", "Add it"), ("qr", "No, thanks"))),
+    _t("reorder_offer", "Time to order again", "Retail and e-commerce", M,
+       "Hello {{1}}, it has been a while since you ordered {{2}}. Tell us how it served you, and use {{3}} off if "
+       "you order it again this week.", ("Asha", "the printer paper", "5 percent"), buttons=(("qr", "Order again"), STOP)),
+    _t("cod_to_prepaid", "Pay online for a cash-on-delivery order", "Retail and e-commerce", M,
+       "Hello {{1}}, your order {{2}} of {{3}} is set to cash on delivery. If you prefer to pay online before it "
+       "arrives, use the button below.", ("Asha", "ORD-1042", "Rs 1,499"),
+       buttons=(("url", "Pay online", "https://example.com/pay/{{1}}"), ("qr", "Keep cash on delivery"))),
+    # education
+    _t("application_incomplete", "Application not finished", "Education", M,
+       "Hello {{1}}, your application for {{2}} is not complete yet. You can finish it before {{3}} using the button "
+       "below.", ("Asha", "the diploma course", "20 December"),
+       buttons=(("url", "Finish application", "https://example.com/apply/{{1}}"), STOP)),
+    _t("admissions_open", "Admissions are open", "Education", M,
+       "Hello {{1}}, admissions for {{2}} are now open and close on {{3}}. Reply if you would like the course "
+       "details and fees.", ("Asha", "the 2027 batch", "31 January"), buttons=(("qr", "Send details"), STOP)),
+    _t("admission_offer", "Invitation to take admission", "Education", M,
+       "Hello {{1}}, we are glad to offer you a seat in {{2}}. Please confirm before {{3}} so that we can hold it "
+       "for you.", ("Asha", "the diploma course", "20 December"), buttons=(("qr", "Confirm my seat"), ("qr", "I need time"))),
+    _t("attendance_update", "Attendance update", "Education", U,
+       "Hello {{1}}, {{2}} was marked absent from class on {{3}}. Please reply if you think this is a mistake or "
+       "want to tell us the reason.", ("Mr Shah", "Riya", "5 December")),
+    _t("enrolment_confirmed", "Enrolment confirmed", "Education", U,
+       "Hello {{1}}, your enrolment in {{2}} is confirmed. Classes begin on {{3}}. Please keep this message for your "
+       "records.", ("Asha", "the diploma course", "4 January")),
+    _t("orientation_invite", "Orientation invitation", "Education", M,
+       "Hello {{1}}, the orientation for {{2}} is on {{3}} at {{4}}. Please come a little early so that we can "
+       "complete your entry.", ("Asha", "new students", "3 January", "the main hall")),
+    _t("class_rescheduled", "Class rescheduled", "Education", U,
+       "Hello {{1}}, the {{2}} class has been moved to {{3}}. We are sorry for the change and hope the new time "
+       "suits you.", ("Asha", "mathematics", "Friday at 5 pm")),
+    _t("holiday_notice", "Holiday announcement", "Education", M,
+       "Hello {{1}}, we will be closed on {{2}} for {{3}}. Classes will resume on the next working day as usual.",
+       ("Asha", "14 January", "Uttarayan")),
+    _t("late_fee_notice", "Fee overdue", "Education", U,
+       "Hello {{1}}, the fee of {{2}} for {{3}} was due on {{4}} and is still pending. Please pay it at the earliest "
+       "or reply if you have already paid.", ("Asha", "Rs 12,000", "term two", "1 December")),
+    # events and webinars
+    _t("webinar_invite", "Webinar invitation", "Events", M,
+       "Hello {{1}}, you are invited to our online session on {{2}} on {{3}}. It is free to attend, and you can "
+       "register using the button below.", ("Asha", "workshop safety", "12 December"),
+       buttons=(("url", "Register", "https://example.com/webinar"), STOP)),
+    _t("webinar_reminder", "Webinar reminder", "Events", M,
+       "Hello {{1}}, a reminder that the online session {{2}} you registered for starts at {{3}}. Use the button "
+       "below to join.", ("Asha", "on workshop safety", "4 pm today"),
+       buttons=(("url", "Join session", "https://example.com/join/{{1}}"),)),
+    _t("webinar_update", "Webinar update", "Events", M,
+       "Hello {{1}}, there is an update about the online session you registered for: {{2}}. Everything else stays "
+       "as shared with you earlier.", ("Asha", "the joining link has changed")),
+    _t("webinar_postponed", "Webinar postponed", "Events", U,
+       "Hello {{1}}, the online session {{2}} has been postponed to {{3}}. Your registration stays valid, and you do "
+       "not need to register again.", ("Asha", "on workshop safety", "19 December")),
+    _t("webinar_feedback", "Webinar feedback", "Events", M,
+       "Hello {{1}}, thank you for joining {{2}}. How did you find the session? Choose one of the options below.",
+       ("Asha", "our online session"), buttons=(("qr", "Useful"), ("qr", "Could be better"))),
+    _t("webinar_next_offer", "Offer after a webinar", "Events", M,
+       "Hello {{1}}, thank you for attending {{2}}. If you want to go further, {{3}} is open for booking this week.",
+       ("Asha", "the safety session", "our full training day"), buttons=(("qr", "Tell me more"), STOP)),
+    _t("event_invitation", "Event invitation", "Events", M,
+       "Hello {{1}}, we would be happy to see you at {{2}} on {{3}} at {{4}}. Please tell us whether you can come.",
+       ("Asha", "our annual meet", "18 January", "the city hall"), buttons=(("qr", "I will come"), ("qr", "Cannot come"))),
+    # finance and insurance
+    _t("loan_offer", "Loan offer", "Finance and insurance", M,
+       "Hello {{1}}, you may be able to apply for a loan of up to {{2}}, subject to our checks. Reply if you would "
+       "like an advisor to explain the terms.", ("Asha", "Rs 5,00,000"), buttons=(("qr", "Call me"), STOP)),
+    _t("account_opened", "Account opened", "Finance and insurance", U,
+       "Hello {{1}}, your account ending {{2}} has been opened. We will never ask for your PIN or password on "
+       "WhatsApp.", ("Asha", "4821")),
+    _t("card_dispatched", "Card sent by post", "Finance and insurance", U,
+       "Hello {{1}}, your new card ending {{2}} has been sent to your registered address. It should reach you within "
+       "{{3}} from today.", ("Asha", "4821", "seven working days")),
+    _t("card_payment_due", "Credit card payment due", "Finance and insurance", U,
+       "Hello {{1}}, the payment of {{2}} for your card ending {{3}} is due on {{4}}. Please pay by then to avoid "
+       "late charges.", ("Asha", "Rs 6,240", "4821", "18 December")),
+    _t("account_detail_changed", "Account details changed", "Finance and insurance", U,
+       "Hello {{1}}, the {{2}} on your account was changed on {{3}}. If you did not make this change, please call "
+       "our helpline at once.", ("Asha", "registered email", "5 December")),
+    _t("deposit_received", "Deposit received", "Finance and insurance", U,
+       "Hello {{1}}, a deposit of {{2}} has been credited to your account ending {{3}}. Your statement will show it "
+       "shortly.", ("Asha", "Rs 25,000", "4821")),
+    _t("unusual_activity_alert", "Unusual activity alert", "Finance and insurance", U,
+       "Hello {{1}}, we noticed unusual activity on your account ending {{2}} on {{3}}. If this was not you, call "
+       "our helpline at once. We will never ask for your PIN or password.", ("Asha", "4821", "5 December")),
+    _t("maintenance_notice", "Planned maintenance", "Finance and insurance", U,
+       "Hello {{1}}, our online services will be under maintenance on {{2}} between {{3}}. Please finish anything "
+       "urgent before then.", ("Asha", "Sunday", "1 am and 3 am")),
+    # travel and hospitality
+    _t("hotel_offer", "Hotel booking offer", "Travel and hospitality", M,
+       "Hello {{1}}, rooms at {{2}} are available from {{3}} a night for a limited period. Reply if you would like "
+       "us to check your dates.", ("Asha", "our Udaipur property", "Rs 3,200"), buttons=(("qr", "Check my dates"), STOP)),
+    _t("boarding_reminder", "Boarding reminder", "Travel and hospitality", U,
+       "Hello {{1}}, boarding for flight {{2}} begins at {{3}} from gate {{4}}. Please keep your boarding pass and "
+       "identity card ready.", ("Asha", "AI 482", "6:40 am", "12")),
+    _t("travel_newsletter", "Travel newsletter", "Travel and hospitality", M,
+       "Hello {{1}}, our travel notes for {{2}} are ready, with places to visit and the best time to go. Tap below "
+       "to read them.", ("Asha", "this winter"), buttons=(("url", "Read", "https://example.com/travel"), STOP)),
+    _t("stay_alert", "Notice about your stay", "Travel and hospitality", M,
+       "Hello {{1}}, there is a notice about your stay at {{2}}: {{3}}. Please reply if you need our help.",
+       ("Asha", "our Udaipur property", "the pool is closed for cleaning tomorrow")),
+    _t("stay_payment_received", "Booking payment received", "Travel and hospitality", U,
+       "Hello {{1}}, we have received {{2}} for your booking {{3}}. Your room is held for the dates you chose.",
+       ("Asha", "Rs 6,400", "BK-2201")),
+    _t("flight_status", "Flight status", "Travel and hospitality", U,
+       "Hello {{1}}, the current status of your flight {{2}} is {{3}}. We will message you again if it changes.",
+       ("Asha", "AI 482", "on time")),
+    # automobile
+    _t("model_unavailable_alternative", "Model out of stock, with another", "Automobile", M,
+       "Hello {{1}}, the {{2}} you asked about is out of stock for now. The {{3}} is available if you would like to "
+       "see it.", ("Asha", "base variant", "mid variant"), buttons=(("qr", "Show me"), ("qr", "I will wait"))),
+    _t("test_drive_invite", "Book a test drive", "Automobile", M,
+       "Hello {{1}}, would you like to drive the {{2}} yourself? Choose an option below and we will arrange a time "
+       "that suits you.", ("Asha", "new hatchback"), buttons=(("qr", "Book a drive"), STOP)),
+    _t("showroom_visit_followup", "After a showroom visit", "Automobile", M,
+       "Hello {{1}}, thank you for visiting our showroom to see the {{2}}. Reply if you have any question about the "
+       "price, finance or delivery time.", ("Asha", "new hatchback")),
+    _t("vehicle_enquiry_ack", "Vehicle enquiry received", "Automobile", M,
+       "Hello {{1}}, thank you for your enquiry about the {{2}}. Our sales advisor will call you within one working "
+       "day.", ("Asha", "new hatchback"), buttons=(("qr", "Call me now"), ("qr", "Call tomorrow"))),
+    _t("referral_thanks", "Thank you for a referral", "Automobile", M,
+       "Hello {{1}}, thank you for sending {{2}} to us. We will take good care of them, and we will let you know "
+       "about your referral benefit.", ("Asha", "Ravi")),
+    _t("service_feedback", "Feedback after a service", "Automobile", M,
+       "Hello {{1}}, your {{2}} was serviced with us recently. How is it running now? Choose an option below.",
+       ("Asha", "hatchback"), buttons=(("qr", "Running well"), ("qr", "There is a problem"))),
+    _t("showroom_event_invite", "Showroom event invitation", "Automobile", M,
+       "Hello {{1}}, join us for {{2}} at our showroom on {{3}}. There will be test drives through the day.",
+       ("Asha", "our year-end sales event", "20 December"), buttons=(("qr", "I will come"), STOP)),
+    _t("vehicle_emi_reminder", "Vehicle EMI reminder", "Automobile", U,
+       "Hello {{1}}, the instalment of {{2}} for your vehicle loan is due on {{3}}. Please keep enough balance in "
+       "your account.", ("Asha", "Rs 9,800", "5 January")),
+    _t("test_drive_reminder", "Test drive reminder", "Automobile", U,
+       "Hello {{1}}, a reminder of your test drive of the {{2}} on {{3}}. Please carry your driving licence with "
+       "you.", ("Asha", "new hatchback", "Saturday at 11 am")),
+    # healthcare and clinics
+    _t("pre_visit_instructions", "Instructions before your visit", "Healthcare and clinics", U,
+       "Hello {{1}}, before your appointment on {{2}}, please note: {{3}}. Reply if you are not sure about anything.",
+       ("Asha", "Monday", "do not eat for eight hours before the test")),
+    _t("wellness_newsletter", "Health newsletter", "Healthcare and clinics", M,
+       "Hello {{1}}, our health notes on {{2}} are ready. They are a short read with simple steps you can follow at "
+       "home.", ("Asha", "winter care"), buttons=(("url", "Read", "https://example.com/health"), STOP)),
+    _t("health_package_offer", "Health check-up offer", "Healthcare and clinics", M,
+       "Hello {{1}}, our {{2}} is available at {{3}} until the end of the month. Reply if you would like to book a "
+       "slot.", ("Asha", "full body check-up", "Rs 1,999"), buttons=(("qr", "Book a slot"), STOP)),
+    _t("hospital_bill_due", "Hospital bill reminder", "Healthcare and clinics", U,
+       "Hello {{1}}, the bill of {{2}} for your visit on {{3}} is still pending. Please pay it at the desk or reply "
+       "if you have already paid.", ("Asha", "Rs 3,450", "2 December")),
+    _t("clinic_urgent_notice", "Urgent notice from the clinic", "Healthcare and clinics", M,
+       "Hello {{1}}, there is an urgent notice about your appointment: {{2}}. Please call the clinic if you need "
+       "help right away.", ("Asha", "the doctor is unavailable today")),
+    _t("new_patient_welcome", "Welcome, new patient", "Healthcare and clinics", M,
+       "Hello {{1}}, welcome to {{2}}. You can use this chat to book appointments and ask about your reports.",
+       ("Asha", "City Care Clinic")),
+    # general
+    _t("optin_request", "Ask to send updates", "General", M,
+       "Hello {{1}}, may we send you updates and offers from {{2}} here on WhatsApp? You can stop them at any time.",
+       ("Asha", "Shree Traders"), buttons=(("qr", "Yes, send them"), ("qr", "No, thanks"))),
+]
+
 _CONSTRUCTION = {"quotation_sent", "quotation_followup", "site_visit_confirmation", "milestone_payment_reminder", "ra_bill_submitted",
                  "material_dispatch_update", "boq_ready"}
 for _item in LIBRARY:

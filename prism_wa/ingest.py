@@ -261,6 +261,9 @@ JOB_HANDLERS = {"ingest_event": handle_event_job, "launch_campaign": campaigns.h
                 "ai_reply": ai_agent.handle_reply_job, "media_fetch": media.handle_fetch_job, "ai_crawl": ai_knowledge.handle_crawl_job,
                 "ai_refresh": ai_knowledge.handle_refresh_job, "ai_embed": ai_knowledge.handle_embed_job}
 
+from prism_wa import template_pack as _pack                     # noqa: E402
+JOB_HANDLERS[_pack.KIND] = _pack.handle_job                     # 29-Nov-2026: a new account's ready-made templates, in hourly rounds
+
 from prism_wa import templates as _templates                    # noqa: E402  (after the registry it extends)
 EVENT_HANDLERS.update(_templates.EVENT_HANDLERS)
 EVENT_HANDLERS.update(coexistence.EVENT_HANDLERS)

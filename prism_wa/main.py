@@ -33,7 +33,7 @@ import os
 
 import psycopg2
 
-from prism_wa import ai_agent, capi, embedded, embeddings, llm, media, media_store, migrate, payments
+from prism_wa import ai_agent, capi, embedded, embeddings, llm, media, media_store, migrate, payments, template_pack
 from prism_wa.app import create_app
 from prism_wa.graph import Graph
 from prism_wa.vault import Vault
@@ -110,6 +110,7 @@ def create_app_from_env(env=None):
     payments.configure(vault)                                                                  # a flow that asks for payment needs the gateway's secret
     media.configure(graph=graph, vault=vault, store=media_store.from_env(env, connector(dsn)))   # the Media Library: a folder (WA_MEDIA_DIR) or the database
     capi.configure(graph=graph, vault=vault)                                                    # telling Meta what an ad earned
+    template_pack.configure(graph=graph, vault=vault)                                           # the embedded worker submits a new account's templates
     app = create_app(app_secrets=secrets, verify_token=token, connect=connector(dsn),
                      internal_token=env.get("WA_INTERNAL_TOKEN", "").strip(),
                      app_id=env.get("WA_APP_ID", "").strip(),

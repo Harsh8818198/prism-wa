@@ -344,3 +344,14 @@ def test_a_location_header_needs_no_sample():
 def test_templates_meta_moved_to_marketing_are_filed_as_marketing(key):
     """Meta recategorised these from Utility live (28-Nov-2026); filing them as Utility again misquotes the price."""
     assert template_library.get(key)["category"] == "MARKETING"
+
+
+def test_a_variable_followed_only_by_a_full_stop_still_ends_the_body():
+    """28-Nov-2026 live: Meta refused four library templates ending "...within {{3}}." as Invalid parameter."""
+    for text in ("Hello {{1}}, your order {{2}} arrives within {{3}}.", "Hello {{1}}, your order {{2}} arrives within {{3}} !"):
+        comps = [{"type": "BODY", "text": text, "example": {"body_text": [["Asha", "A-1", "two days"]]}}]
+        codes = [i.code for i in templates.lint(name="x", language="en_US", category="UTILITY", components=comps)]
+        assert "variable_at_end" in codes, text
+    ok = [{"type": "BODY", "text": "Hello {{1}}, your order {{2}} arrives within {{3}}. We will message you on the way.",
+           "example": {"body_text": [["Asha", "A-1", "two days"]]}}]
+    assert "variable_at_end" not in [i.code for i in templates.lint(name="x", language="en_US", category="UTILITY", components=ok)]

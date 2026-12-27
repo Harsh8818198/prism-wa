@@ -89,6 +89,8 @@ ROUTES = {
     "tags/delete": ("contacts.tag_delete", "tag", "name", "Removed a tag"),
     "templates/copy": ("templates.copy", "template", None, "Copied templates from another account"),
     "templates/create": ("templates.create", "template", "name", "Submitted a template"),
+    "templates/pack_start": ("templates.pack", "template pack", None, "Sent the ready-made templates again"),
+    "templates/create_from_library": ("templates.create", "template", "name", "Submitted a template from Meta's library"),
     "templates/delete": ("templates.delete", "template", "template_id", "Deleted a template"),
     "usage/rates_save": ("usage.rates", "rate card", None, "Changed the message price list"),
     "webhooks/create": ("webhooks.create", "webhook", "url", "Added a webhook"),
