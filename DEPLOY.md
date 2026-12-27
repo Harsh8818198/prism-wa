@@ -95,8 +95,8 @@ Checked against the other Prism services' code and tables (22-Oct-2026):
   that sends no tenant (the n8n flows) gets the default one from a trigger, and conversations and messages inherit their contact's. Something that used the public
   `anon` key on those tables would stop seeing rows: nothing Prism ships does, and no customer's computer holds that key.
 * **Every new table is locked** against the public Supabase key (row-level security on and access revoked from `anon` and `authenticated`): 69 tables, none open.
-* **The shared connection limit.** Supabase's session pooler gives about 15 connections in all, to everything. The service sends 4 messages at a time (not 8) so a
-  broadcast cannot use them up; set `WA_SEND_CONCURRENCY` to change it. If the licence server ever logs "max clients reached", move the service to the
+* **The shared connection limit.** Supabase's session pooler gives about 15 connections in all, to everything. A pass of sending shares 4 connections however many
+  messages are with Meta (24 by default), so a broadcast cannot use them up; `WA_SEND_DB_CONNECTIONS` changes the 4 and `WA_SEND_CONCURRENCY` the 24. If the licence server ever logs "max clients reached", move the service to the
   transaction pooler (port 6543) and set `WA_MIGRATE_DATABASE_URL` for migrations.
 * **Undoing it.** `db/rollback/0001_0003_down.sql` removes the enforcement and keeps every row; the `bak_*` copies from step 2 are the safety net.
 
@@ -247,7 +247,8 @@ else); read them before you run it. It adds a column to `agents` (`email`), `pho
 | `LOG_LEVEL` | `INFO` (default), `DEBUG`, `WARNING` | optional |
 | `WA_EMBEDDED_WORKER`, `WA_MIGRATE_ON_START` | `yes` runs the worker inside the gateway, and applies missing migrations when it starts: for a host with no background-worker service or pre-deploy step (the free option below) | `render.free.yaml` sets them |
 | `WA_MIGRATE_DATABASE_URL` | optional: the connection migrations use (Supabase session pooler, port 5432) when `DATABASE_URL` is the transaction pooler (6543) | only if you switch pooler |
-| `WA_SEND_CONCURRENCY` | messages sent at once, 1–16 (default 4). Each takes a database connection for a moment (if the database is ever shared with another service, it keeps their share free) | optional |
+| `WA_SEND_CONCURRENCY` | messages with Meta at once, 1–64 (default 24). This sets the sending speed; it takes no database connection while waiting | optional |
+| `WA_SEND_DB_CONNECTIONS` | database connections one pass of sending shares, 2–16 (default 4) | optional |
 | `WA_LEGACY_TENANT` | read by the first migration only: `none` on a new project with no old writers (Step 3A); unset = `orena`, the old CRM's tenant (Step 3B) | Step 3 |
 | `WA_FIRST_RUN` | `yes` lets a deploy's migration step be the first to touch a database (see step 3). Normally not used: run `--first-run` by hand | optional, once |
 | `PRISM_WA_URL`, `PRISM_WA_INTERNAL_TOKEN`, `THREADPOOL_SIZE` (licence server) | where the licence server finds this service, the shared secret, and how many requests it works on at once (default 100) | see step 7 |

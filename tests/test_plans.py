@@ -119,11 +119,14 @@ def test_a_refusal_names_the_add_on_that_brings_it():
 def test_the_catalogue_lists_every_tier_price_limit_feature_and_add_on():
     c = plans.catalogue()
     assert [t["plan"] for t in c["tiers"]] == list(plans.ORDER)
-    assert [t["price"] for t in c["tiers"]] == [0, 1500, 3200, 9100, 45000, None]
+    assert [t["price"] for t in c["tiers"]] == [0, 1250, 2500, 6000, 45000, None]      # the printed price sheet
     pro = next(t for t in c["tiers"] if t["plan"] == "pro")
     assert "scheduler" in pro["features"] and "number_masking" not in pro["features"] and pro["limits"]["tags"] == 100
-    assert {a["addon"]: a["price"] for a in c["addons"]} == {"chatbot": 2500, "ai_agent": 1350, "seat": 750}
-    assert c["billing_discount"] == {"monthly": 0, "quarterly": 5, "yearly": 10}
+    assert {a["addon"]: a["price"] for a in c["addons"]} == {"chatbot": 1500, "ai_agent": 1000, "seat": 500}
+    assert c["billing_discount"] == {}                          # the sheet's longer terms are totals, not a percentage
+    assert {t["plan"]: t["totals"] for t in c["tiers"] if t["totals"]} == {
+        "basic": {"half_yearly": 7000, "yearly": 13000}, "pro": {"half_yearly": 14500, "yearly": 26500},
+        "premium": {"half_yearly": 33000, "yearly": 58000}}
     labelled = {f["key"] for f in c["features"]}
     for t in c["tiers"]:
         assert set(t["features"]) <= labelled

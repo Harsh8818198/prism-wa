@@ -25,6 +25,7 @@ from prism_wa.vault import Vault
 log = logging.getLogger("prism_wa.worker")
 
 IDLE_SLEEP = 1.0
+JOB_BATCH = 100                 # Meta reports sent, delivered and read for every message: 20 a pass fell behind a fast campaign
 REAP_EVERY = timedelta(minutes=1)
 
 
@@ -48,7 +49,7 @@ def cycle(connect: Callable, *, graph: Graph, vault: Vault, limiter: Optional[se
     out = Cycle()
     conn = connect()
     try:
-        out.ingested = jobs.run_once(conn, ingest.JOB_HANDLERS, worker_id=worker_id, now=now).claimed
+        out.ingested = jobs.run_once(conn, ingest.JOB_HANDLERS, worker_id=worker_id, now=now, batch=JOB_BATCH).claimed
     finally:
         conn.close()
     conn = connect()

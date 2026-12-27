@@ -4,15 +4,17 @@ A campaign sends ONE approved template to an audience. Its life:
 
     draft -> (scheduled) -> sending -> done          also: paused, cancelled
 
-create     records what to send, to whom (a filter, a segment, tags, or a list of
-           contacts), with which values for the template's variables, and when.
+create     records what to send, to whom (a filter, a segment, tags, a list of
+           contacts, or the rows of a file, one message per row), with which values for the template's variables, and when.
 preflight  answers "is this safe to launch?" with BLOCKING problems (template not
            approved, a variable with no value, no number, over Meta's daily limit,
            low-quality template or number) and warnings, plus the audience size
            and a cost estimate. Nothing is sent by asking.
-launch     takes the audience SNAPSHOT (campaign_recipients: who, and the exact
-           values each person gets), then queues one outbox message per person.
-           In the future it queues a job for the scheduled time instead.
+launch     takes the audience SNAPSHOT (campaign_recipients), then queues one outbox
+           message per recipient with the exact values that person gets. The first
+           INLINE_BATCH are queued at once and the rest by jobs, so a large campaign
+           answers as quickly as a small one. In the future it queues a job for the
+           scheduled time instead.
 pause / resume / cancel   take effect within one send batch: the send engine does
            not pick up messages of a paused or cancelled campaign.
 report     the numbers: sent, delivered, read, replied, clicked, failed, skipped,
@@ -33,6 +35,7 @@ preflight instead), and ROI (needs payments).
 """
 from __future__ import annotations
 
+import logging
 import re
 import secrets as pysecrets
 from dataclasses import dataclass, field
@@ -40,15 +43,24 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from psycopg2.extras import Json
+import psycopg2
+from psycopg2.extras import Json, execute_values
 
 from prism_wa import contacts, jobs, plans, segments, send, templates, timezones
 from prism_wa.jobs import utcnow
+
+log = logging.getLogger("prism_wa.campaigns")
 
 STATUSES = ("draft", "scheduled", "sending", "paused", "done", "cancelled", "failed")
 MAX_SCHEDULE_AHEAD = timedelta(days=60)
 MAX_RETRIES = 3
 MAX_RETRY_DELAY_MINUTES = 24 * 60
+MAX_FILE_ROWS = 10_000                # a campaign sent row by row keeps its rows with it
+MAX_ROW_VALUE = 1024
+# Queueing costs about eight database trips a person, and the desktop app waits 20 seconds for a launch: only this
+# many are queued inside the request, the rest by the worker, a batch a job.
+INLINE_BATCH = 100
+QUEUE_BATCH = 100
 # Contacts Meta lets a number message to in 24 hours, by tier. Unknown tier is treated
 # as the lowest: an unverified account is held to 250.
 TIER_LIMITS = {"TIER_250": 250, "TIER_1K": 1000, "TIER_2K": 2000, "TIER_10K": 10000,
@@ -107,8 +119,11 @@ def create_campaign(cur, tenant_id, *, name: str, template_name: str, language: 
     if not (name or "").strip():
         raise CampaignError("name_required", "give the campaign a name")
     audience = audience or {}
-    if not any(k in audience for k in ("filter", "segment_id", "tags", "contact_ids")):
+    if not any(k in audience for k in ("filter", "segment_id", "tags", "contact_ids", "rows")):
         raise CampaignError("audience_required", "choose who this goes to")
+    if "rows" in audience:
+        plans.require(cur, tenant_id, "duplicate_csv", "Sending one message for every row of a file")
+        audience = {**audience, "rows": _clean_rows(audience["rows"])}
     if retry is None and not plans.has(plans.plan_of(cur, tenant_id), "auto_retry"):
         retry = {"max": 0}                                  # the plan has no automatic retry: one attempt
     elif retry and retry.get("max", 0) > 0:
@@ -154,8 +169,40 @@ def _campaign(cur, tenant_id, campaign_id, *, lock: bool = False) -> dict:
 
 # ── audience ─────────────────────────────────────────────────────────────────
 
+def _clean_rows(rows) -> list:
+    """The rows of a file as they are kept on the campaign: a phone, the values for the blanks, maybe a name."""
+    if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
+        raise CampaignError("bad_rows", "the file has no rows to send")
+    if len(rows) > MAX_FILE_ROWS:
+        raise CampaignError("too_many_rows", "a campaign can send at most %d rows of a file" % MAX_FILE_ROWS)
+    out = []
+    for r in rows:
+        values = r.get("values") or {}
+        if not isinstance(values, dict):
+            raise CampaignError("bad_rows", "each row's values must be column: text")
+        out.append({"phone": str(r.get("phone") or ""), "name": str(r.get("name") or "")[:MAX_ROW_VALUE],
+                    "values": {str(k): str(v if v is not None else "")[:MAX_ROW_VALUE] for k, v in values.items()}})
+    return out
+
+
+def file_rows(cur, tenant_id, audience: dict) -> tuple:
+    """-> ([(contact id, row number, the row)], how many rows cannot be sent: a bad number, not saved, opted out or
+    blocked). The same person appears once for each of their rows."""
+    rows = audience.get("rows") or []
+    country = str(audience.get("default_country") or "91")
+    phones = [contacts.normalise_phone(r.get("phone"), country) for r in rows]
+    cur.execute("select phone, id from contacts where tenant_id = %s and phone = any(%s::text[]) and opt_out = false"
+                " and blocked = false", (tenant_id, sorted({p for p in phones if p})))
+    known = dict(cur.fetchall())
+    lines = [(known[p], n, row) for n, (p, row) in enumerate(zip(phones, rows), 1) if p in known]
+    return lines, len(rows) - len(lines)
+
+
 def resolve_audience(cur, tenant_id, audience: dict, *, now: Optional[datetime] = None) -> tuple:
     """-> (contact ids who may be messaged, how many matched but were removed as opted out/blocked/unreachable)."""
+    if "rows" in audience:                                 # each person once here; file_rows() keeps the repeats
+        lines, removed = file_rows(cur, tenant_id, audience)
+        return list(dict.fromkeys(line[0] for line in lines)), removed
     if "contact_ids" in audience:
         wanted = [str(c) for c in audience["contact_ids"]]
         cur.execute("select id from contacts where tenant_id = %s and id = any(%s::uuid[])", (tenant_id, wanted))
@@ -259,16 +306,26 @@ def preflight(cur, tenant_id, campaign_id, *, now: Optional[datetime] = None) ->
         block("which_number", "This workspace has several numbers; choose which one sends this campaign.")
 
     # the audience
+    by_row = "rows" in (c["audience"] or {})
     try:
-        audience, removed = resolve_audience(cur, tenant_id, c["audience"], now=now)
+        if by_row:
+            lines, removed = file_rows(cur, tenant_id, c["audience"])
+            audience = [line[0] for line in lines]
+        else:
+            audience, removed = resolve_audience(cur, tenant_id, c["audience"], now=now)
     except segments.FilterError as exc:
         block("bad_audience", str(exc))
         audience, removed = [], 0
     out.recipients, out.opted_out_removed = len(audience), removed
+    people = len(set(audience))
     if not audience and not any(b["code"] == "bad_audience" for b in out.blocking):
         block("no_recipients", "Nobody in this audience can be messaged (everyone is opted out, blocked or unreachable).")
-    if removed:
+    if removed and by_row:
+        warn("opted_out_removed", "%d rows were left out: a bad or unsaved number, or a person who opted out or is blocked." % removed)
+    elif removed:
         warn("opted_out_removed", "%d people were left out: opted out, blocked or without a number." % removed)
+    if len(audience) > people:
+        warn("repeated_numbers", "%d messages go to %d people: some get more than one." % (len(audience), people))
 
     if numbers and len(numbers) == 1:
         _, number_quality, tier = numbers[0]
@@ -282,10 +339,10 @@ def preflight(cur, tenant_id, campaign_id, *, now: Optional[datetime] = None) ->
                         " and o.state in ('sent', 'sending') and o.updated_at > %s and o.kind = 'template'",
                         (numbers[0][0], now - timedelta(hours=24)))
             already = cur.fetchone()[0]
-            if already + len(audience) > limit:
+            if already + people > limit:
                 block("tier_limit", "Meta allows this account to message %d people per day; %d already were in the last "
                       "24 hours and this campaign adds %d. Reduce the audience or wait."
-                      % (limit, already, len(audience)))
+                      % (limit, already, people))
             elif not tier:
                 warn("tier_unknown", "Your daily messaging limit is not known; assuming %d." % limit)
 
@@ -399,59 +456,143 @@ def launch(cur, tenant_id, campaign_id, *, now: Optional[datetime] = None) -> di
 
 
 def start(cur, tenant_id, campaign_id, *, now: Optional[datetime] = None) -> dict:
-    """Snapshot the audience and queue every message. Safe to call twice (queued work is idempotent)."""
+    """Snapshot the audience and start queueing it. Safe to call twice (queued work is idempotent).
+
+    `queued` in the answer counts the messages this launch will send: those queued now and those still to be."""
     now = now or utcnow()
     c = _campaign(cur, tenant_id, campaign_id, lock=True)
-    cur.execute("select id, components from templates where id = %s", (c["template_id"],))
-    template = cur.fetchone()
-    audience, _ = resolve_audience(cur, tenant_id, c["audience"], now=now)
-    mapping = c["variables"] or {}
-    defs = None
-    queued = skipped = 0
-    reasons = {}
     cur.execute("update campaigns set status = 'sending', started_at = coalesce(started_at, %s), updated_at = now() where id = %s",
                 (now, campaign_id))
-    for contact_id in audience:
-        cur.execute("select id, name, phone from contacts where id = %s", (contact_id,))
-        contact = dict(zip(("id", "name", "phone"), cur.fetchone()))
-        run_at = None
-        if c["local_time"]:                                   # "10:00 their time": held in the outbox until then
-            run_at = timezones.next_at_local(c["local_time"], timezones.zone_for_phone(contact["phone"], c["timezone"] or timezones.DEFAULT_ZONE), now)
-        cur.execute("insert into campaign_recipients (tenant_id, campaign_id, contact_id) values (%s, %s, %s)"
-                    " on conflict (campaign_id, contact_id) do nothing returning id", (tenant_id, campaign_id, contact_id))
-        row = cur.fetchone()
-        if row is None:
-            continue                                       # already in the snapshot: a repeat start
-        recipient_id = row[0]
-        cur.execute("select key, value #>> '{}' from contact_attributes where contact_id = %s", (contact_id,))
-        attrs = dict(cur.fetchall())
+    _snapshot(cur, tenant_id, c, now)
+    queued, skipped, reasons = _queue_batch(cur, tenant_id, c, INLINE_BATCH, now)
+    left = _pending(cur, campaign_id)
+    _set_total(cur, campaign_id)
+    if left:
+        _queue_later(cur, tenant_id, campaign_id)
+    else:
+        _close_if_nothing_left(cur, campaign_id, now)
+    return {"status": "sending" if queued or left else "done", "queued": queued + left, "skipped": skipped,
+            "skipped_reasons": reasons}
 
-        def make_link(target, _c=contact_id, _r=recipient_id):
-            token = pysecrets.token_urlsafe(8)
-            cur.execute("insert into short_links (token, tenant_id, campaign_id, recipient_id, contact_id, target)"
-                        " values (%s, %s, %s, %s, %s, %s)", (token, tenant_id, campaign_id, _r, _c, target))
-            return token
 
-        components = build_components(template[1], mapping, contact, attrs, make_link=make_link,
-                                       campaign_id=campaign_id, recipient_id=recipient_id)
+def _snapshot(cur, tenant_id, c: dict, now: datetime) -> None:
+    """Write down who the campaign goes to, all at once, as `pending`. A recipient already there stays as it is."""
+    if "rows" in (c["audience"] or {}):
+        lines = file_rows(cur, tenant_id, c["audience"])[0]
+        execute_values(cur, "insert into campaign_recipients (tenant_id, campaign_id, contact_id, row_no, params) values %s"
+                       " on conflict (campaign_id, contact_id, row_no) do nothing",
+                       [(tenant_id, c["id"], contact_id, row_no, Json({"row": row})) for contact_id, row_no, row in lines],
+                       page_size=1000)
+        return
+    ids = [str(i) for i in resolve_audience(cur, tenant_id, c["audience"], now=now)[0]]
+    cur.execute("insert into campaign_recipients (tenant_id, campaign_id, contact_id) select %s, %s, x from unnest(%s::uuid[]) x"
+                " on conflict (campaign_id, contact_id, row_no) do nothing", (tenant_id, c["id"], ids))
+
+
+def _queue_batch(cur, tenant_id, c: dict, limit: int, now: datetime) -> tuple:
+    """Turn up to `limit` pending recipients into outbox messages. -> (queued, skipped, {reason: how many})"""
+    campaign_id = c["id"]
+    cur.execute("select r.id, r.contact_id, r.row_no, r.params -> 'row', k.name, k.phone, m.started_at"
+                " from campaign_recipients r join contacts k on k.id = r.contact_id join campaigns m on m.id = r.campaign_id"
+                " where r.campaign_id = %s and r.status = 'pending' order by r.row_no, r.contact_id limit %s",
+                (campaign_id, limit))
+    waiting = cur.fetchall()
+    if not waiting:
+        return 0, 0, {}
+    cur.execute("select id, components from templates where id = %s", (c["template_id"],))
+    template = cur.fetchone()
+    mapping = c["variables"] or {}
+    queued = skipped = 0
+    reasons = {}
+
+    def skip(recipient_id, reason):
+        nonlocal skipped
+        cur.execute("update campaign_recipients set status = 'skipped', skip_reason = %s where id = %s", (reason, recipient_id))
+        skipped += 1
+        reasons[reason] = reasons.get(reason, 0) + 1
+
+    for recipient_id, contact_id, row_no, file_row, name, phone, started_at in waiting:
+        cur.execute("savepoint one_person")                   # one bad record must not hold back everyone after it
         try:
-            outbox_id = send.enqueue_template(cur, tenant_id, contact_id=contact_id, name=c["template_name"],
-                                              language=c["language"], components=components or None,
-                                              idem_key="cmp:%s:%s" % (campaign_id, contact_id), number_id=c["number_id"],
-                                              campaign_id=campaign_id, sender="campaign", now=now, run_at=run_at)
-            cur.execute("update campaign_recipients set status = 'queued', outbox_id = %s, params = %s where id = %s",
-                        (outbox_id, Json({"components": components}), recipient_id))
-            queued += 1
-        except send.SendRefused as why:
-            cur.execute("update campaign_recipients set status = 'skipped', skip_reason = %s where id = %s",
-                        (why.reason, recipient_id))
-            skipped += 1
-            reasons[why.reason] = reasons.get(why.reason, 0) + 1
+            contact = {"id": contact_id, "name": name, "phone": phone}
+            if file_row and file_row["name"]:
+                contact["name"] = file_row["name"]
+            run_at = None
+            if c["local_time"]:                               # "10:00 their time": counted from the launch, not the batch
+                run_at = timezones.next_at_local(c["local_time"], timezones.zone_for_phone(
+                    contact["phone"], c["timezone"] or timezones.DEFAULT_ZONE), started_at or now)
+            cur.execute("select key, value #>> '{}' from contact_attributes where contact_id = %s", (contact_id,))
+            attrs = dict(cur.fetchall())
+            if file_row:                # this row's own values, blanks included: the contact keeps only one row's
+                attrs.update(file_row["values"])
+
+            def make_link(target, _c=contact_id, _r=recipient_id):
+                token = pysecrets.token_urlsafe(8)
+                cur.execute("insert into short_links (token, tenant_id, campaign_id, recipient_id, contact_id, target)"
+                            " values (%s, %s, %s, %s, %s, %s)", (token, tenant_id, campaign_id, _r, _c, target))
+                return token
+
+            components = build_components(template[1], mapping, contact, attrs, make_link=make_link,
+                                          campaign_id=campaign_id, recipient_id=recipient_id)
+            try:
+                outbox_id = send.enqueue_template(
+                    cur, tenant_id, contact_id=contact_id, name=c["template_name"], language=c["language"],
+                    components=components or None,
+                    idem_key="cmp:%s:%s" % (campaign_id, contact_id) + (":%d" % row_no if row_no else ""),
+                    number_id=c["number_id"], campaign_id=campaign_id, sender="campaign", now=now, run_at=run_at)
+                cur.execute("update campaign_recipients set status = 'queued', outbox_id = %s, params = %s where id = %s",
+                            (outbox_id, Json({"components": components}), recipient_id))
+                queued += 1
+            except send.SendRefused as why:
+                skip(recipient_id, why.reason)
+        except psycopg2.OperationalError:
+            raise                                             # the database, not the record: the job tries again
+        except Exception:                                     # noqa: BLE001
+            log.exception("campaign %s: could not queue recipient %s", campaign_id, recipient_id)
+            cur.execute("rollback to savepoint one_person")
+            skip(recipient_id, "error")
+        cur.execute("release savepoint one_person")
+    return queued, skipped, reasons
+
+
+def _pending(cur, campaign_id) -> int:
+    cur.execute("select count(*) from campaign_recipients where campaign_id = %s and status = 'pending'", (campaign_id,))
+    return cur.fetchone()[0]
+
+
+def _set_total(cur, campaign_id) -> None:
+    """How many messages the campaign is for: everyone snapshotted who has not been skipped."""
     cur.execute("update campaigns set total = (select count(*) from campaign_recipients where campaign_id = %s"
-                " and status = 'queued') where id = %s", (campaign_id, campaign_id))
-    if not queued:
-        cur.execute("update campaigns set status = 'done', finished_at = %s where id = %s", (now, campaign_id))
-    return {"status": "sending" if queued else "done", "queued": queued, "skipped": skipped, "skipped_reasons": reasons}
+                " and status <> 'skipped') where id = %s", (campaign_id, campaign_id))
+
+
+def _close_if_nothing_left(cur, campaign_id, now: datetime) -> None:
+    """Everything is queued: finish now if there was nothing to send, or it has all gone already."""
+    cur.execute("update campaigns set status = 'done', finished_at = %s where id = %s and status = 'sending' and total = 0",
+                (now, campaign_id))
+    send._close_campaign_if_done(cur, campaign_id)           # noqa: SLF001
+
+
+def _queue_later(cur, tenant_id, campaign_id) -> None:
+    jobs.enqueue(cur, tenant_id, "queue_campaign", {"campaign_id": str(campaign_id)},
+                 "queue:%s:%s" % (campaign_id, pysecrets.token_hex(8)))
+
+
+def handle_queue_job(cur, tenant_id, payload: dict) -> None:
+    """The next batch of a large campaign. A paused or cancelled one is left alone (resume queues the job again)."""
+    try:
+        c = _campaign(cur, tenant_id, payload.get("campaign_id"), lock=True)
+    except CampaignError:
+        return
+    if c["status"] != "sending":
+        return
+    now = utcnow()
+    _queue_batch(cur, tenant_id, c, QUEUE_BATCH, now)
+    if _pending(cur, c["id"]):
+        _queue_later(cur, tenant_id, c["id"])
+    else:
+        _set_total(cur, c["id"])
+        _close_if_nothing_left(cur, c["id"], now)
 
 
 def handle_launch_job(cur, tenant_id, payload: dict) -> None:
@@ -483,6 +624,8 @@ def resume(cur, tenant_id, campaign_id, *, now: Optional[datetime] = None) -> No
     started = cur.fetchone()[0] > 0
     cur.execute("update campaigns set status = %s, updated_at = now() where id = %s",
                 ("sending" if started else "scheduled", campaign_id))
+    if started and _pending(cur, campaign_id):              # paused while it was still being queued
+        _queue_later(cur, tenant_id, campaign_id)
 
 
 def cancel(cur, tenant_id, campaign_id) -> int:
