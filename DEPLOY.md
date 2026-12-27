@@ -431,6 +431,16 @@ with the app closed (`prism_wa/email_out.py`, `email_in.py`, routes in `ops_emai
     24-hour window is open. The ready-made flow `csat_after_resolve` writes the contact attribute `CSAT` (1-5); Analytics averages it. While that flow waits for the
     answer the chat stays closed. **COD flows** (`cod_confirm_order`, `cod_cancel_order`, `cod_to_prepaid`) start on the text of the buttons of the new template
     `cod_confirm_request`; the cancel flow carries a sample store address that the owner must replace (`needs_edit`).
+* **WhatsApp calling (27-Dec-2026, `calls.py`, `ops_calls.py`, migration 0035):**
+  - **Done in code, not yet proven live.** Tested against a fake Graph server; the call page (the browser side, `addons/whatsapp/call_page.py`) was tried in a real browser with a
+    pretend microphone and a made-up WhatsApp, and the answer it makes is a valid WebRTC answer with its candidates inside. No call has gone through Meta.
+  - Migration 0035 adds `calls` and `call_permissions` (additive). The `calls` webhook field must be subscribed on the Meta app (the same callback address as WhatsApp).
+  - Meta's conditions (read 27-Dec-2026): a Cloud API number (not one also used in the WhatsApp Business app), a daily limit of at least 2,000 people, calling enabled on the
+    number (Settings, Calling does this through the Settings API), and business-initiated calls not from numbers in the US, Canada, Egypt, Vietnam or Nigeria. Calls to the business are
+    free; calls the business starts are billed by Meta. A customer must have said yes to the call-permission message, or rung the business in the last 72 hours.
+  - The sound goes between the person's browser and WhatsApp; this service only carries the session descriptions. The ring is noticed only while the WhatsApp screen is open in Prism.
+    The feature is on the Pro plan and above.
+  - Not built: AI voice agents. They need a server that can accept live audio (UDP), which Render cannot be, plus speech-to-text and text-to-speech providers.
 
 ## 5b. Connect a number
 
