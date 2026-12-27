@@ -81,7 +81,9 @@ def world(migrated, monkeypatch):
 
 def test_the_pack_holds_the_library_and_metas_no_input_templates(world):
     names = [i["name"] for i in TP.prism_items()]
-    skipped = [t["key"] for t in template_library.LIBRARY if t.get("needs_media") or t.get("needs_app")]
+    # also left out: ours with a website or call button, whose link or number is only a placeholder
+    skipped = [t["key"] for t in template_library.LIBRARY if t.get("needs_media") or t.get("needs_app")
+               or any(b["type"] in ("URL", "PHONE_NUMBER") for c in t["components"] if c["type"] == "BUTTONS" for b in c["buttons"])]
     assert len(names) == len(template_library.LIBRARY) - len(skipped) and not set(names) & set(skipped)
     meta = TP.meta_items(TP._CFG["graph"], TOKEN)
     assert [m["name"] for m in meta] == ["meta_order_confirmed"] and meta[0]["library_template_name"] == "order_confirmed"
@@ -144,3 +146,11 @@ def test_it_starts_once_per_account_unless_asked_again(world):
     assert world.start() is True
     assert world.start() is False
     assert world.start(again=True) is True
+
+
+def test_the_pack_never_sends_a_placeholder_link_or_phone_number(world):
+    """A customer's new account must not get buttons pointing at example.com or a made-up number."""
+    buttons = [b for i in TP.prism_items() for c in i["components"] if c["type"] == "BUTTONS" for b in c["buttons"]]
+    assert buttons and {b["type"] for b in buttons} <= {"QUICK_REPLY", "OTP"}
+    assert "flash_sale" in {t["key"] for t in TP.template_library.LIBRARY}                 # still offered by hand
+    assert "flash_sale" not in {i["name"] for i in TP.prism_items()}

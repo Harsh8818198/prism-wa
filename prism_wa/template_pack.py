@@ -13,6 +13,7 @@ Rules held:
   - a name the account already has is never touched (the customer's own templates win);
   - the account is never filled past PACK_CAP templates (Meta's cap is 250 on an unverified business);
   - templates that need a sample file or an Android app are left out (they need the customer's own);
+  - so are ours with a website or call button: the link and number in the library are placeholders;
   - one template failing does not stop the round; Meta saying "limit" ends the round and the next one tries again.
 Progress lives in tenant_settings.settings.template_pack.
 """
@@ -42,11 +43,16 @@ def configure(*, graph: Optional[Graph] = None, vault=None) -> None:
 
 
 # ── what is in the pack ──────────────────────────────────────────────────
+def _has_placeholder_button(components: list) -> bool:
+    """A website or call button: only the customer knows the real address or number."""
+    return any(b.get("type") in ("URL", "PHONE_NUMBER") for c in components if c.get("type") == "BUTTONS" for b in c.get("buttons") or [])
+
+
 def prism_items() -> list:
     """Prism's library as {name, language, category, components}: the ones that need nothing from the customer."""
     out = []
     for t in template_library.LIBRARY:
-        if t.get("needs_media") or t.get("needs_app"):
+        if t.get("needs_media") or t.get("needs_app") or _has_placeholder_button(t["components"]):
             continue
         if templates.errors(templates.lint(name=t["key"], language=t["language"], category=t["category"], components=t["components"])):
             continue
