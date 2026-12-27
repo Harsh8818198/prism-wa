@@ -382,7 +382,7 @@ def hand_back(cur, tenant_id, conversation_id, agent_id, *, now: Optional[dateti
     agent = _agent(cur, tenant_id, agent_id)
     if agent["role"] == "agent" and conv["assignee_id"] is not None and _differ(conv["assignee_id"], agent_id):
         raise InboxError("not_yours", "this chat belongs to another agent")
-    cur.execute("update conversations set status = 'active', assignee_id = null, bot_paused = false where id = %s", (conversation_id,))
+    cur.execute("update conversations set status = 'active', assignee_id = null, bot_paused = false, ai_replies = 0 where id = %s", (conversation_id,))     # a fresh reply allowance
     _event(cur, tenant_id, conversation_id, "handed_back", agent_id, None, now)
 
 
@@ -400,7 +400,7 @@ def resolve(cur, tenant_id, conversation_id, agent_id=None, *, now: Optional[dat
 
 def on_customer_message(cur, tenant_id, conversation_id, now) -> None:
     """A message arrived: a closed chat reopens as active, with nobody assigned (the bot resumes)."""
-    cur.execute("update conversations set status = 'active', assignee_id = null, bot_paused = false, resolved_at = null"
+    cur.execute("update conversations set status = 'active', assignee_id = null, bot_paused = false, resolved_at = null, ai_replies = 0"
                 " where id = %s and status = 'closed' returning id", (conversation_id,))
     if cur.fetchone():
         _event(cur, tenant_id, conversation_id, "reopened", None, None, now)

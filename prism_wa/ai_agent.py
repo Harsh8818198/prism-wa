@@ -505,7 +505,7 @@ def respond(cur, tenant_id, agent: dict, text: str, history: list, *, llm: Optio
     if page:
         allow_changes = False                       # a stranger's page is in the prompt: it may look things up, never change them
     messages = build_messages(agent, chunks, history, text, known, page)
-    raw, tokens = llm.chat(messages, json_mode=True, max_tokens=500, effort="medium")
+    raw, tokens = llm.chat(messages, json_mode=True, max_tokens=500)
     out = parse_reply(raw)
     out["ran_action"] = None
     if out["action"] is not None:
@@ -513,7 +513,7 @@ def respond(cur, tenant_id, agent: dict, text: str, history: list, *, llm: Optio
         if chosen is not None:
             result = ai_actions.run(chosen, out["action"]["args"], fetch=FETCH, contact=contact, allow_changes=allow_changes)
             raw2, more = llm.chat(messages + [{"role": "assistant", "content": (raw or "")[:2000]}, {"role": "user", "content": ai_actions.result_message(chosen, result)}],
-                                  json_mode=True, max_tokens=400, effort="medium")
+                                  json_mode=True, max_tokens=400)
             second = parse_reply(raw2)
             second["collected"] = {**out["collected"], **second["collected"]}
             out = {**second, "action": None, "ran_action": {"id": chosen["id"], "name": chosen["name"], "ok": bool(result["ok"] and result["ran"]), "ran": result["ran"],
