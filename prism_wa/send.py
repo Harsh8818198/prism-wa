@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -287,18 +288,86 @@ def _body(item: dict) -> dict:
     return body
 
 
-def _default_concurrency() -> int:
-    """How many messages are sent at once. Each one opens a database connection for a moment when it finishes, and the database is SHARED with the
-    licence server, whose slots must never run out because a broadcast went out: Supabase's session pooler allows about 15 connections in all. 4 is
-    plenty for a few customers (several messages a second); WA_SEND_CONCURRENCY changes it (1-16)."""
+def _env_count(name: str, default: int, low: int, high: int) -> int:
     try:
-        return max(1, min(int(os.environ.get("WA_SEND_CONCURRENCY") or 4), 16))
+        return max(low, min(int(os.environ.get(name) or default), high))
     except ValueError:
-        return 4
+        return default
+
+
+def _default_concurrency() -> int:
+    """How many messages are with Meta at once. Waiting on Meta is nearly all of a send's time, so this is what sets the speed; it takes no database
+    connection while it waits. WA_SEND_CONCURRENCY changes it (1-64)."""
+    return _env_count("WA_SEND_CONCURRENCY", 24, 1, 64)
+
+
+def _default_db_connections() -> int:
+    """How many database connections one pass of sending shares. The database may be shared with another service, so this stays small however many
+    messages are in flight. WA_SEND_DB_CONNECTIONS changes it (2-16)."""
+    return _env_count("WA_SEND_DB_CONNECTIONS", 4, 2, 16)
+
+
+class _Lent:
+    """A pooled connection as the sending code sees it: `close()` hands it back instead of closing it."""
+
+    def __init__(self, pool: "_Pool", conn):
+        self._pool, self._conn = pool, conn
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+    def close(self):
+        conn, self._conn = self._conn, None
+        if conn is not None:
+            self._pool.give_back(conn)
+
+
+class _Pool:
+    """At most `size` connections, opened when first needed and reused for every message of one pass. Opening one for each message cost more than the
+    database work itself. Callable like `connect`, so the code that records a result does not know the difference."""
+
+    def __init__(self, connect: Callable, size: int):
+        self._connect = connect
+        self._slots = threading.BoundedSemaphore(size)
+        self._idle: list = []
+        self._lock = threading.Lock()
+
+    def __call__(self) -> _Lent:
+        self._slots.acquire()
+        try:
+            with self._lock:
+                conn = self._idle.pop() if self._idle else None
+            return _Lent(self, conn if conn is not None else self._connect())
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def give_back(self, conn) -> None:
+        try:
+            conn.rollback()                                     # nothing to undo after a commit; clears a failed or unfinished transaction
+            with self._lock:
+                self._idle.append(conn)
+        except Exception:                                       # noqa: BLE001  (a dead connection is dropped, the next borrower opens a new one)
+            try:
+                conn.close()
+            except Exception:                                   # noqa: BLE001
+                pass
+        finally:
+            self._slots.release()
+
+    def close(self) -> None:
+        with self._lock:
+            idle, self._idle = self._idle, []
+        for conn in idle:
+            try:
+                conn.close()
+            except Exception:                                   # noqa: BLE001
+                pass
 
 
 def send_due(connect: Callable, *, graph: Graph, vault: Vault, limiter: Optional[RateLimiter] = None,
-             now: Optional[datetime] = None, batch: int = 50, concurrency: Optional[int] = None) -> SendStats:
+             now: Optional[datetime] = None, batch: int = 200, concurrency: Optional[int] = None,
+             db_connections: Optional[int] = None) -> SendStats:
     """Deliver due outbox rows. Claiming and marking `sending` is one committed
     transaction; the HTTP calls and their results are recorded afterwards."""
     now = now or utcnow()
@@ -344,34 +413,39 @@ def send_due(connect: Callable, *, graph: Graph, vault: Vault, limiter: Optional
     if not items:
         return stats
 
+    pool_of_connections = _Pool(connect, db_connections or _default_db_connections())
+
     def deliver(item: dict) -> str:
         attempts = item["attempts"] + 1
         try:
             token = vault.decrypt(item["token_enc"], context=item["waba_id"])
         except VaultError as exc:
-            return _record_failure(connect, item, attempts, now,
+            return _record_failure(pool_of_connections, item, attempts, now,
                                    GraphError("no usable token for this number: %s" % exc, code=190), "fix_setup")
         try:
             if media.has_assets(item["payload"]):                  # a file of ours: give Meta a copy first (once per number)
-                item = dict(item, payload=media.resolve_payload(connect, item, token, graph=graph))
+                item = dict(item, payload=media.resolve_payload(pool_of_connections, item, token, graph=graph))
             reply = graph.send_message(token, item["phone_number_id"], _body(item))
         except GraphError as exc:
-            return _record_failure(connect, item, attempts, now, exc, classify(exc))
+            return _record_failure(pool_of_connections, item, attempts, now, exc, classify(exc))
         wamid = ((reply.get("messages") or [{}])[0] or {}).get("id")
         if not wamid:
-            return _record_failure(connect, item, attempts, now,
+            return _record_failure(pool_of_connections, item, attempts, now,
                                    GraphError("Meta accepted the call but returned no message id"), "fatal")
-        _record_sent(connect, item, wamid, now)
+        _record_sent(pool_of_connections, item, wamid, now)
         return "sent"
 
-    with ThreadPoolExecutor(max_workers=max(1, min(concurrency, len(items)))) as pool:
-        for outcome in pool.map(deliver, items):
-            if outcome == "sent":
-                stats.sent += 1
-            elif outcome == "retry":
-                stats.retried += 1
-            else:
-                stats.failed += 1
+    try:
+        with ThreadPoolExecutor(max_workers=max(1, min(concurrency, len(items)))) as workers:
+            for outcome in workers.map(deliver, items):
+                if outcome == "sent":
+                    stats.sent += 1
+                elif outcome == "retry":
+                    stats.retried += 1
+                else:
+                    stats.failed += 1
+    finally:
+        pool_of_connections.close()
     return stats
 
 

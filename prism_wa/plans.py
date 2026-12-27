@@ -66,11 +66,17 @@ ADDONS = {
 }
 SEAT_PREFIX = "seats"                           # "seats3": three agent seats beyond the plan's own
 
-# Rupees a month — the Compare plans screen. AiSensy's prices as the starting point (27-Nov-2026), the owner's
-# to change. None = "talk to us". Quarterly and yearly take a discount, as AiSensy's do.
-PRICES = {"free": 0, "basic": 1500, "pro": 3200, "premium": 9100, "unlimited": 45000, "enterprise": None}
-ADDON_PRICES = {"chatbot": 2500, "ai_agent": 1350, "seat": 750}
-BILLING_DISCOUNT = {"monthly": 0, "quarterly": 5, "yearly": 10}
+# Rupees a month — the Compare plans screen. Basic, Pro, Premium and the add-ons are Prism's printed price sheet
+# ("Prism WhatsApp, Plans & pricing", given out at the VCCI expo, December 2026): change both together. The sheet does
+# not list Free, Unlimited or Enterprise. None = "talk to us".
+PRICES = {"free": 0, "basic": 1250, "pro": 2500, "premium": 6000, "unlimited": 45000, "enterprise": None}
+ADDON_PRICES = {"chatbot": 1500, "ai_agent": 1000, "seat": 500}
+# What six or twelve months paid at once cost in all — the sheet's own totals, which are not one percentage off.
+TERM_TOTALS = {"basic": {"half_yearly": 7000, "yearly": 13000},
+               "pro": {"half_yearly": 14500, "yearly": 26500},
+               "premium": {"half_yearly": 33000, "yearly": 58000}}
+# Kept for released apps, which work a longer term out as a percentage off: no percentage is right for the sheet, so none.
+BILLING_DISCOUNT: dict = {}
 
 TAGLINES = {"free": "WhatsApp API free for life", "basic": "Get started fast", "pro": "Growth marketer",
             "premium": "Expert marketer", "unlimited": "Everything, no limits", "enterprise": "Built for your scale"}
@@ -230,7 +236,7 @@ def catalogue() -> dict:
     """Every tier and add-on as the Compare plans screen shows them: price, ceilings and features, in order."""
     tiers = []
     for p in ORDER:
-        tiers.append({"plan": p, "label": LABELS[p], "tagline": TAGLINES[p], "price": PRICES[p],
+        tiers.append({"plan": p, "label": LABELS[p], "tagline": TAGLINES[p], "price": PRICES[p], "totals": dict(TERM_TOTALS.get(p, {})),
                       "limits": {k: LIMITS[p][k] for k, _ in LIMIT_LABELS},
                       "features": [f for f, _ in FEATURE_LABELS if f in FEATURES[p]]})
     return {"tiers": tiers, "features": [{"key": k, "label": v} for k, v in FEATURE_LABELS],

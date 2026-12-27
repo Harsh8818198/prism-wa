@@ -20,7 +20,8 @@ Optional, switching on the rest of the service:
   WA_MIGRATE_ON_START yes: apply missing migrations when the service starts (a host with no pre-deploy step; see migrate.py)
   WA_FIRST_RUN        yes: allow that to be the very first thing to touch the database (0001-0003 change live CRM tables). Once, then remove.
   WA_MIGRATE_DATABASE_URL  optional: the connection migrations use (session pooler 5432), when DATABASE_URL is the transaction pooler (6543)
-  WA_SEND_CONCURRENCY      messages sent at once (default 4, 1-16): each holds a database connection for a moment, and the database is shared
+  WA_SEND_CONCURRENCY      messages with Meta at once (default 24, 1-64)
+  WA_SEND_DB_CONNECTIONS   database connections a pass of sending shares (default 4, 2-16)
 
 WA_ENV=prod switches on the checks a live service needs: the three secrets must be long enough to be secrets, and WA_INTERNAL_TOKEN and
 WA_TOKEN_KEYS must be set (without them the licence server cannot reach the gateway and no customer's Meta token can be kept). The process

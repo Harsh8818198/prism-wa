@@ -418,13 +418,17 @@ def test_preflight_reports_the_same_collisions_and_lists_every_table_the_migrati
 
 # ── the database and its connections are SHARED with the licence server ──────────────────────────────────────────────────────────────────────
 
-def test_messages_are_sent_four_at_a_time_unless_told_otherwise(monkeypatch):
+def test_sending_takes_four_database_connections_however_many_messages_are_with_meta(monkeypatch):
+    """27-Dec-2026: was "four messages at a time", when each message held its own connection. Sends now share a small pool, so
+    the number that protects the shared database is the connections, not the messages."""
     from prism_wa import send as send_module
     monkeypatch.delenv("WA_SEND_CONCURRENCY", raising=False)
-    assert send_module._default_concurrency() == 4
-    for given, want in (("2", 2), ("99", 16), ("0", 1), ("many", 4), ("", 4)):
+    monkeypatch.delenv("WA_SEND_DB_CONNECTIONS", raising=False)
+    assert send_module._default_concurrency() == 24 and send_module._default_db_connections() == 4
+    for given, want in (("2", 2), ("999", 64), ("0", 1), ("many", 24), ("", 24)):
         monkeypatch.setenv("WA_SEND_CONCURRENCY", given)
         assert send_module._default_concurrency() == want, given
+    assert send_module._default_db_connections() == 4                                        # more messages never means more connections
 
 
 def test_migrations_use_their_own_connection_string_when_given_and_the_service_keeps_its_own(legacy, monkeypatch, capsys):
