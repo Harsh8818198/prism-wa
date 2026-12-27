@@ -204,6 +204,16 @@ class Graph:
             query["after"] = after
         return self._call("GET", "%s/message_templates" % waba_id, token=token, query=query)
 
+    def template_library(self, token: str, *, search: str = "", topic: str = "", usecase: str = "", industry: str = "",
+                         language: str = "", after: str = "", limit: int = 100) -> dict:
+        """One page of Meta's Template Library: utility templates Meta has already approved. Not tied to a WABA."""
+        query = {"limit": limit}
+        for key, value in (("search", search), ("topic", topic), ("usecase", usecase), ("industry", industry),
+                           ("language", language), ("after", after)):
+            if value:
+                query[key] = value
+        return self._call("GET", "message_template_library", token=token, query=query)
+
     def create_template(self, token: str, waba_id: str, body: dict) -> dict:
         return self._call("POST", "%s/message_templates" % waba_id, token=token, body=body)
 

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
-from prism_wa import ai_agent, audit, autos, capi, email_in, email_out, embeddings, health, inbox, ingest, jobs, ladder_wa, llm, media, media_store, payments, schedules, send, sso, webhooks_out
+from prism_wa import ai_agent, audit, autos, capi, email_in, email_out, embeddings, health, inbox, ingest, jobs, ladder_wa, llm, media, media_store, payments, schedules, send, sso, template_pack, webhooks_out
 from prism_wa.graph import Graph
 from prism_wa.vault import Vault
 
@@ -159,6 +159,7 @@ def main() -> None:
     payments.configure(vault)                                                                                     # a chatbot flow that asks for payment needs the gateway's secret
     media.configure(graph=graph, vault=vault, store=media_store.from_env(os.environ, connector(dsn)))     # a customer's pictures are kept; ours are sent
     capi.configure(graph=graph, vault=vault)                                                              # a flow's "tell Meta" step
+    template_pack.configure(graph=graph, vault=vault)                                                     # a new account's ready-made templates
     run_forever(connector(dsn), graph=graph, vault=vault)
 
 

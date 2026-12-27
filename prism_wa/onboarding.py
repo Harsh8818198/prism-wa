@@ -246,6 +246,15 @@ def connect_account(conn, *, graph: Graph, vault: Vault, tenant_id, token: str, 
         except Exception as why:                            # noqa: BLE001  (connecting worked; the owner can ask again from Settings)
             conn.rollback()
             errors.append({"step": "sync", "message": str(why)})
+    if subscribed:                                          # 29-Nov-2026: the ready-made templates go to the new account by themselves
+        from prism_wa import template_pack as _pack
+        try:
+            with conn.cursor() as cur:
+                _pack.start(cur, tenant_id, waba_row)
+            conn.commit()
+        except Exception as why:                            # noqa: BLE001  (connecting worked; the pack can be started from Templates)
+            conn.rollback()
+            errors.append({"step": "template_pack", "message": str(why)})
     return SignupResult(waba_id, phone_number_id, registered, subscribed, errors)
 
 

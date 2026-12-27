@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 
-from prism_wa import ai_agent, media, template_ai, template_copy, template_library, templates
+from prism_wa import ai_agent, media, meta_library, template_ai, template_copy, template_library, template_pack, templates
 from prism_wa.ops_common import jsonable, need
 
 SAMPLE_KINDS = {"image": "image", "video": "video", "document": "document"}
@@ -80,13 +80,7 @@ def make_conn_ops(graph, vault, app_id: str) -> dict:
                 raise ValueError("that file is a %s, but this template's header is a %s" % (asset["kind"], want))
             if asset["kind"] not in SAMPLE_KINDS.values():
                 raise ValueError("a template header can show a picture, a video or a document")
-            cur.execute("select id from wabas where tenant_id = %s order by created_at limit 2", (t,))
-            wabas = cur.fetchall()
-            if d.get("waba_id"):
-                wabas = [(d["waba_id"],)]
-            if len(wabas) != 1:
-                raise LookupError("this workspace has no WhatsApp Business Account yet" if not wabas else "say which WhatsApp Business Account")
-            _meta, token = templates._waba_token(cur, vault, t, wabas[0][0])
+            _meta, token = templates._waba_token(cur, vault, t, _one_waba(cur, t, d))
         handle = graph.resumable_upload(token, app_id, asset["filename"], asset["mime"], data)
         return {"handle": handle, "asset_id": str(asset["id"]), "kind": asset["kind"]}
     def t_copy(conn, t, d):
@@ -97,8 +91,52 @@ def make_conn_ops(graph, vault, app_id: str) -> dict:
         return template_copy.copy_templates(conn, graph=graph, vault=vault, tenant_id=t, source_waba_id=d["source_waba_id"],
                                             access_token=d.get("access_token") or "", waba_row_id=d.get("waba_id"),
                                             page=d.get("page") or 0)
-    return {"/internal/templates/upload_sample": t_upload_sample, "/internal/templates/copy": t_copy}
+
+    def t_meta_library(conn, t, d):
+        """Meta's own pre-approved templates (read with the workspace's token; the library is the same for everyone)."""
+        if vault is None:
+            raise LookupError("Meta's template library is not set up on this server (no token key)")
+        with conn.cursor() as cur:
+            _meta, token = templates._waba_token(cur, vault, t, _one_waba(cur, t, d))
+        return meta_library.browse(graph, token, search=d.get("search") or "", topic=d.get("topic") or "", usecase=d.get("usecase") or "",
+                                   industry=d.get("industry") or "", language=d.get("language") or "en_US", after=d.get("after") or "")
+
+    def t_create_from_library(conn, t, d):
+        """Submit one of Meta's library templates under the business's own name."""
+        need(d, "name", "item")
+        if vault is None:
+            raise LookupError("template submission is not set up on this server (no token key)")
+        if not isinstance(d["item"], dict):
+            raise ValueError("item must be the library template, as templates/meta_library gave it")
+        with conn.cursor() as cur:
+            waba = _one_waba(cur, t, d)
+        return meta_library.create_from_library(conn, graph=graph, vault=vault, tenant_id=t, waba_row_id=waba, name=str(d["name"]),
+                                                item=d["item"], inputs=d.get("button_inputs") or [])
+    return {"/internal/templates/upload_sample": t_upload_sample, "/internal/templates/copy": t_copy,
+            "/internal/templates/meta_library": t_meta_library,
+            "/internal/templates/create_from_library": t_create_from_library}
 
 
-OPS = {"/internal/templates/library": templates_library, "/internal/templates/generate": templates_generate,
+def _one_waba(cur, t, d):
+    """The workspace's WhatsApp Business Account row: the one asked for (checked by _waba_token), or the only one."""
+    if d.get("waba_id"):
+        return d["waba_id"]
+    cur.execute("select id from wabas where tenant_id = %s order by created_at limit 2", (t,))
+    wabas = cur.fetchall()
+    if len(wabas) != 1:
+        raise LookupError("this workspace has no WhatsApp Business Account yet" if not wabas else "say which WhatsApp Business Account")
+    return wabas[0][0]
+
+
+def templates_pack_status(cur, t, d):
+    return jsonable(template_pack.status(cur, t))
+
+
+def templates_pack_start(cur, t, d):
+    """Send the ready-made templates to the workspace's account again (only the ones it does not have)."""
+    return {"started": template_pack.start(cur, t, _one_waba(cur, t, d), again=True), **jsonable(template_pack.status(cur, t))}
+
+
+OPS = {"/internal/templates/pack_status": templates_pack_status, "/internal/templates/pack_start": templates_pack_start,
+       "/internal/templates/library": templates_library, "/internal/templates/generate": templates_generate,
        "/internal/templates/rewrite": templates_rewrite, "/internal/templates/stats": templates_stats}
