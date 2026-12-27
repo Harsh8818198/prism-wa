@@ -176,7 +176,8 @@ def _lint_body(body: dict, err, warn) -> None:
             err("variables_not_sequential", "Variables must be {{1}}, {{2}}, {{3}} ... in order, each used once.", "BODY")
         if VARIABLE_RE.match(text.strip()):
             err("variable_at_start", "The body cannot start with a variable.", "BODY", ERR_VARIABLE_AT_EDGE)
-        if re.search(VARIABLE_RE.pattern + r"\s*$", text.strip()):
+        # Meta counts "...{{3}}." as ending with a variable too (library templates refused live, 28-Nov-2026)
+        if re.search(VARIABLE_RE.pattern + r"[\s.!?,;:'\")\]]*$", text.strip()):
             err("variable_at_end", "The body cannot end with a variable.", "BODY", ERR_VARIABLE_AT_EDGE)
         words = len(VARIABLE_RE.sub(" ", text).split())
         if words < WORDS_PER_VARIABLE * len(variables):

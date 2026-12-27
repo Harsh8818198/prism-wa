@@ -160,7 +160,7 @@ _MORE = [
        "Hello {{1}}, the completion certificate for {{2}} has been prepared and sent to your email. Please keep a "
        "copy for your records.", ("Asha", "the warehouse extension")),
     _t("new_project_enquiry_ack", "New enquiry received", "Construction", U,
-       "Hello {{1}}, thank you for sharing your requirement for {{2}}. Our estimator will call you within one "
+       "Hello {{1}}, we have received the requirement you sent us for {{2}}. Our estimator will call you within one "
        "working day to understand the details.", ("Asha", "a compound wall"),
        buttons=(("qr", "Call me now"), ("qr", "Call tomorrow"))),
     _t("site_location_pin", "Site location", "Construction", U,
@@ -184,7 +184,7 @@ _MORE = [
        ("Asha", "steel almirah"), buttons=(("qr", "Show me"), STOP)),
     _t("return_request_received", "Return request received", "Retail and e-commerce", U,
        "Hello {{1}}, we have received your return request for order {{2}}. Our partner will collect the item within "
-       "{{3}}.", ("Asha", "ORD-1042", "three working days")),
+       "{{3}}. We will message you when it is picked up.", ("Asha", "ORD-1042", "three working days")),
     _t("refund_processed", "Refund processed", "Retail and e-commerce", U,
        "Hello {{1}}, the refund of {{2}} for order {{3}} has been processed. It should appear in your account "
        "within a few working days.", ("Asha", "Rs 1,499", "ORD-1042")),
@@ -195,14 +195,15 @@ _MORE = [
        "Hello {{1}}, our flash sale starts today and runs until {{2}}. Take a look at what is on sale before the "
        "stock runs out.", ("Asha", "Sunday night"), buttons=(("url", "See the sale", "https://example.com/sale"), STOP)),
     _t("loyalty_points_update", "Loyalty points update", "Retail and e-commerce", U,
-       "Hello {{1}}, you now have {{2}} loyalty points in your account. You can use them on your next order.",
+       "Hello {{1}}, your loyalty points balance is {{2}} after your last purchase from us. Reply if this does not "
+       "look right.",
        ("Asha", "240")),
     _t("wishlist_price_drop", "Price drop on a wishlist item", "Retail and e-commerce", M,
        "Hello {{1}}, the price of {{2}} on your wishlist has come down to {{3}}. Order now if you were waiting for "
        "this.", ("Asha", "the office chair", "Rs 5,999"), buttons=(("url", "View item", "https://example.com/item/{{1}}"), STOP)),
     # ── education ────────────────────────────────────────────────────────────
     _t("admission_enquiry_ack", "Admission enquiry received", "Education", U,
-       "Hello {{1}}, thank you for your interest in {{2}}. Our admissions team will get in touch with you within "
+       "Hello {{1}}, we have received your enquiry about {{2}}. Our admissions team will get in touch with you within "
        "one working day.", ("Asha", "the diploma in civil engineering")),
     _t("fee_reminder", "Fee reminder", "Education", U,
        "Hello {{1}}, this is a reminder that the fee of {{2}} for {{3}} is due on {{4}}. Please ignore this "
@@ -284,12 +285,12 @@ _MORE = [
        ("Asha", "four people", "Saturday at 8 PM"), buttons=(("qr", "Confirm"), ("qr", "Cancel booking"))),
     _t("food_order_received", "Order received", "Restaurants and food", U,
        "Hello {{1}}, we have received your order {{2}} and the kitchen has started on it. It should be ready in "
-       "about {{3}}.", ("Asha", "F-218", "30 minutes")),
+       "about {{3}}. We will message you when it leaves the kitchen.", ("Asha", "F-218", "30 minutes")),
     _t("order_ready_pickup", "Order ready for pickup", "Restaurants and food", U,
        "Hello {{1}}, your order {{2}} is ready for pickup at our counter. Please show this message when you "
        "arrive.", ("Asha", "F-218")),
     _t("delivery_eta", "Delivery on the way", "Restaurants and food", U,
-       "Hello {{1}}, your food is on the way with {{2}} and should reach you in about {{3}}.",
+       "Hello {{1}}, your food is on the way with {{2}} and should reach you in about {{3}}. Please keep your phone nearby.",
        ("Asha", "our delivery partner Ravi", "15 minutes")),
     _t("food_feedback", "How was the food?", "Restaurants and food", M,
        "Hello {{1}}, thank you for ordering from us. How was your meal? Your feedback helps our kitchen do better.",
@@ -297,7 +298,7 @@ _MORE = [
     _t("weekend_special", "Weekend special", "Restaurants and food", M,
        "Hello {{1}}, this weekend our chef is serving {{2}} as a special. Reserve your table early because seats "
        "fill up fast.", ("Asha", "a Kathiyawadi thali"), buttons=(("qr", "Reserve a table"), STOP)),
-    _t("dining_reward", "Dining reward", "Restaurants and food", U,
+    _t("dining_reward", "Dining reward", "Restaurants and food", M,
        "Hello {{1}}, you have earned a reward on your last {{2}} visits to us. Show this message at the counter to "
        "use it on your next meal.", ("Asha", "five")),
     # ── travel and hospitality ───────────────────────────────────────────────
@@ -324,7 +325,7 @@ _MORE = [
        "that are available.", ("Asha", "Kerala", "the winter break"), buttons=(("qr", "Send details"), STOP)),
     _t("travel_documents_needed", "Travel documents needed", "Travel and hospitality", U,
        "Hello {{1}}, to complete your booking for {{2}} we need a copy of the passport for every traveller. Please "
-       "send them here by {{3}}.", ("Asha", "Dubai", "Friday")),
+       "send them here by {{3}} so we can confirm your booking.", ("Asha", "Dubai", "Friday")),
     # ── finance and insurance ────────────────────────────────────────────────
     _t("emi_reminder", "EMI reminder", "Finance and insurance", U,
        "Hello {{1}}, your EMI of {{2}} for loan account {{3}} is due on {{4}}. Please keep enough balance in your "
@@ -332,7 +333,7 @@ _MORE = [
     _t("payment_received_finance", "Payment received", "Finance and insurance", U,
        "Hello {{1}}, we have received your payment of {{2}} towards account {{3}}. Thank you for paying on time.",
        ("Asha", "Rs 8,450", "LN-5521")),
-    _t("policy_renewal", "Policy renewal", "Finance and insurance", U,
+    _t("policy_renewal", "Policy renewal", "Finance and insurance", M,
        "Hello {{1}}, your {{2}} policy {{3}} expires on {{4}}. Renew before that date so your cover does not "
        "lapse.", ("Asha", "vehicle insurance", "POL-9012", "30 November"),
        buttons=(("qr", "Renew now"), ("qr", "Call me"))),
@@ -362,12 +363,12 @@ _MORE = [
        "Hello {{1}}, a reminder of your {{2}} appointment tomorrow at {{3}}. Please tell us if you cannot make it.",
        ("Asha", "facial", "5 PM")),
     _t("package_expiry", "Package expiring", "Salon and wellness", U,
-       "Hello {{1}}, your {{2}} package has {{3}} sessions left and expires on {{4}}. Book your remaining sessions "
-       "before then.", ("Asha", "spa", "two", "30 November")),
+       "Hello {{1}}, your {{2}} package has {{3}} sessions left and expires on {{4}}. Reply here if you would like "
+       "help booking them.", ("Asha", "spa", "two", "30 November")),
     _t("birthday_treat", "Birthday treat", "Salon and wellness", M,
        "Hello {{1}}, happy birthday from all of us. We have a small treat waiting for you this month, so visit us "
        "and show this message.", ("Asha",), buttons=(("qr", "Book a visit"), STOP)),
-    _t("membership_renewal", "Membership renewal", "Salon and wellness", U,
+    _t("membership_renewal", "Membership renewal", "Salon and wellness", M,
        "Hello {{1}}, your membership ends on {{2}}. Renew now to keep your benefits and your preferred slots.",
        ("Asha", "30 November"), buttons=(("qr", "Renew"), ("qr", "Not now"))),
     _t("salon_feedback", "Visit feedback", "Salon and wellness", M,
@@ -383,7 +384,7 @@ _MORE = [
     _t("vehicle_ready", "Vehicle ready", "Automobile", U,
        "Hello {{1}}, your vehicle {{2}} is ready for delivery. The final bill is {{3}}. You can collect it any "
        "time before our workshop closes.", ("Asha", "GJ-06 AB 1234", "Rs 6,200")),
-    _t("insurance_expiry_vehicle", "Vehicle insurance expiring", "Automobile", U,
+    _t("insurance_expiry_vehicle", "Vehicle insurance expiring", "Automobile", M,
        "Hello {{1}}, the insurance of your vehicle {{2}} expires on {{3}}. Reply if you would like us to arrange "
        "the renewal.", ("Asha", "GJ-06 AB 1234", "28 November")),
     _t("test_drive_confirmation", "Test drive confirmed", "Automobile", U,
@@ -397,7 +398,8 @@ _MORE = [
        "Hello {{1}}, you are registered for {{2}} on {{3}}. We will send your entry pass a day before the event.",
        ("Asha", "the construction expo", "12 December")),
     _t("event_reminder", "Event reminder", "Events", U,
-       "Hello {{1}}, {{2}} starts tomorrow at {{3}}. Please arrive early to avoid the queue at the entrance.",
+       "Hello {{1}}, a reminder that {{2}}, which you registered for, starts tomorrow at {{3}}. Please arrive early to "
+       "avoid the queue at the entrance.",
        ("Asha", "the construction expo", "10 AM")),
     _t("event_pass_ready", "Entry pass ready", "Events", U,
        "Hello {{1}}, your entry pass for {{2}} is ready. Show it at the gate on the day.", ("Asha", "the construction expo"),
@@ -413,7 +415,7 @@ _MORE = [
        "Hello {{1}}, we have received your payment of {{2}} for {{3}}. Thank you. A receipt will be sent to your "
        "email.", ("Asha", "Rs 18,000", "invoice INV-330")),
     _t("invoice_sent", "Invoice sent", "General", U,
-       "Hello {{1}}, invoice {{2}} for {{3}} has been sent to your email. Please make the payment by {{4}}.",
+       "Hello {{1}}, invoice {{2}} for {{3}} has been sent to your email. Please make the payment by {{4}}. Reply here if you have any questions.",
        ("Asha", "INV-330", "Rs 18,000", "20 October")),
     _t("order_cancelled", "Order cancelled", "General", U,
        "Hello {{1}}, your order {{2}} has been cancelled as you asked. If you paid already, the amount will come "
@@ -423,7 +425,7 @@ _MORE = [
        ("Asha", "ORD-1042", "one day")),
     _t("complaint_received", "Complaint received", "General", U,
        "Hello {{1}}, we have received your complaint {{2}} and our team is looking into it. You will hear from us "
-       "within {{3}}.", ("Asha", "CMP-118", "two working days")),
+       "within {{3}}. Thank you for your patience.", ("Asha", "CMP-118", "two working days")),
     _t("complaint_resolved", "Complaint resolved", "General", U,
        "Hello {{1}}, your complaint {{2}} has been resolved. Please tell us whether you are satisfied with the "
        "outcome.", ("Asha", "CMP-118"), buttons=(("qr", "Satisfied"), ("qr", "Not satisfied"))),
@@ -445,7 +447,7 @@ _MORE = [
     _t("subscription_renewal", "Subscription renewal", "General", U,
        "Hello {{1}}, your {{2}} subscription renews on {{3}}. You do not need to do anything, and you can change "
        "your plan from your account.", ("Asha", "monthly", "1 December")),
-    _t("trial_ending", "Trial ending", "General", U,
+    _t("trial_ending", "Trial ending", "General", M,
        "Hello {{1}}, your free trial ends on {{2}}. Choose a plan before then to keep using everything without a "
        "break.", ("Asha", "25 October"), buttons=(("qr", "Show plans"), ("qr", "Talk to someone"))),
     _t("re_engagement", "We miss you", "General", M,
@@ -454,7 +456,7 @@ _MORE = [
     _t("survey_invite", "Short survey", "General", M,
        "Hello {{1}}, could you spare two minutes to answer a short survey about {{2}}? Your answers decide what we "
        "improve next.", ("Asha", "our service"), buttons=(("url", "Take the survey", "https://example.com/survey/{{1}}"), STOP)),
-    _t("holiday_hours_notice", "Holiday hours", "General", U,
+    _t("holiday_hours_notice", "Holiday hours", "General", M,
        "Hello {{1}}, our office will remain closed on {{2}} for the holiday. We will reply to your messages when "
        "we reopen.", ("Asha", "Diwali")),
     _t("account_update_notice", "Account update", "General", U,
@@ -466,7 +468,7 @@ _MORE = [
     _t("document_request", "Document request", "General", U,
        "Hello {{1}}, please send us {{2}} so that we can complete your request. A clear photo or a scanned copy is "
        "fine.", ("Asha", "a copy of your address proof")),
-    _t("welcome_back", "Welcome back", "General", U,
+    _t("welcome_back", "Welcome back", "General", M,
        "Hello {{1}}, welcome back. Tell us how we can help you today and we will get started right away.", ("Asha",)),
     # ── new kinds of template ────────────────────────────────────────────────
     _t("product_launch_picture", "Product launch with a picture", "General", M,

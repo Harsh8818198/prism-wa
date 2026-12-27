@@ -105,7 +105,9 @@ def test_a_variable_at_the_start_or_end_is_error_2388299():
     assert "variable_at_start" in codes(start, "error") and "variable_at_end" in codes(end, "error")
     assert {i.meta_code for i in start + end if i.severity == "error"} == {templates.ERR_VARIABLE_AT_EDGE}
     trailing = run([body("Your order is ready and waiting for you at the front desk today, {{1}}.", "Asha")])
-    assert "variable_at_end" not in codes(trailing)
+    # Changed: this used to be allowed, but Meta refused library templates ending "{{3}}." live (28-Nov-2026), so a
+    # variable followed only by punctuation now ends the body too.
+    assert "variable_at_end" in codes(trailing, "error")
 
 
 def test_too_many_variables_for_the_length_is_only_a_warning():
@@ -335,3 +337,10 @@ def test_a_utility_message_that_sounds_promotional_is_warned_about(text, flagged
 
 def test_a_location_header_needs_no_sample():
     assert run([{"type": "HEADER", "format": "LOCATION"}, GOOD]) == []
+
+
+@pytest.mark.parametrize("key", ["dining_reward", "policy_renewal", "membership_renewal", "insurance_expiry_vehicle",
+                                 "trial_ending", "holiday_hours_notice", "welcome_back"])
+def test_templates_meta_moved_to_marketing_are_filed_as_marketing(key):
+    """Meta recategorised these from Utility live (28-Nov-2026); filing them as Utility again misquotes the price."""
+    assert template_library.get(key)["category"] == "MARKETING"
