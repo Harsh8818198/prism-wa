@@ -261,7 +261,7 @@ def system_prompt(agent: dict, chunks: list, known: Optional[dict], rules: str) 
         for s in skills:
             line = "- %s%s%s" % (s["name"], (": use when %s." % s["when"].rstrip(".")) if s.get("when") else "", (" " + s["instructions"]) if s.get("instructions") else "")
             if s.get("variables"):
-                line += " Ask for, one or two at a time, and remember: " + "; ".join(
+                line += " Remember these as you learn them; ask only when you need one to carry on, one at a time: " + "; ".join(
                     "%s [%s]%s%s" % (v["label"], v["name"], " (needed)" if v.get("required") else "", (" — " + v["description"]) if v.get("description") else "") for v in s["variables"])
             lines.append(line)
         parts.append("Things you can do:\n" + "\n".join(lines))

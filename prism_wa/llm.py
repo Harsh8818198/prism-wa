@@ -68,14 +68,15 @@ class LLM:
                                {"Authorization": "Bearer " + self.api_key, "Content-Type": "application/json"})
 
     def chat(self, messages: list, *, model: Optional[str] = None, max_tokens: int = 500, temperature: float = 0.2,
-             json_mode: bool = False) -> tuple:
+             json_mode: bool = False, effort: str = "low") -> tuple:
         """-> (reply text, {"tokens_in": n, "tokens_out": n})."""
         chosen = model or self.model
         body = {"model": chosen, "messages": messages, "max_tokens": max_tokens, "temperature": temperature}
         if _thinks(chosen):
-            body["max_tokens"] = min(max_tokens + THINKING_ROOM, MAX_TOKENS_CAP)       # room to think AND to answer
+            room = THINKING_ROOM * (1 if effort == "low" else 2)                        # harder thinking needs more of it
+            body["max_tokens"] = min(max_tokens + room, MAX_TOKENS_CAP)                  # room to think AND to answer
             if "groq.com" in self.base_url:
-                body["reasoning_effort"] = "low"                                       # a short customer reply needs little thinking
+                body["reasoning_effort"] = effort
         if json_mode:
             body["response_format"] = {"type": "json_object"}
         status, raw = self._post(body)

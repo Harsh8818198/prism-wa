@@ -28,7 +28,7 @@ import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Optional
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
 from psycopg2.extras import Json
@@ -90,6 +90,32 @@ def default_http(method: str, url: str, headers: dict, body: Optional[str]) -> t
         return exc.code, exc.read(100_000).decode("utf-8", "replace")
     except (urllib.error.URLError, OSError, TimeoutError) as exc:
         raise FlowRuntimeError("the request failed: %s" % exc) from exc
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
+def public_page(method: str, url: str, headers: dict, body: Optional[str]) -> tuple:
+    """default_http for an address a STRANGER chose (a link a customer sent): a redirect is followed by hand, and
+    every hop must be https on a public host again, or a public page could point us into a private network."""
+    opener = urllib.request.build_opener(_NoRedirect)
+    for _hop in range(4):
+        parts = urlsplit(url)
+        if parts.scheme != "https" or not parts.hostname or not _public_address(parts.hostname):
+            raise FlowRuntimeError("that address cannot be opened")
+        try:
+            with opener.open(urllib.request.Request(url, headers={"User-Agent": "PrismLinkReader/1.0"}), timeout=6) as resp:   # noqa: S310
+                return resp.status, resp.read(100_000).decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            where = exc.headers.get("Location") if exc.code in (301, 302, 303, 307, 308) else None
+            if not where:
+                return exc.code, ""
+            url = urljoin(url, where)
+        except (urllib.error.URLError, OSError, ValueError, TimeoutError) as exc:
+            raise FlowRuntimeError("the request failed: %s" % exc) from exc
+    raise FlowRuntimeError("that address redirects too many times")
 
 
 # ── what a step can do ───────────────────────────────────────────────────────
