@@ -257,6 +257,7 @@ def on_status(cur, tenant_id, event: dict) -> None:
 
 EVENT_HANDLERS = {"message": on_message, "status": on_status}
 JOB_HANDLERS = {"ingest_event": handle_event_job, "launch_campaign": campaigns.handle_launch_job,
+                "queue_campaign": campaigns.handle_queue_job,
                 "abandoned_cart": integrations.handle_cart_job, "flow_timeout": flow_engine.handle_timeout_job,
                 "ai_reply": ai_agent.handle_reply_job, "media_fetch": media.handle_fetch_job, "ai_crawl": ai_knowledge.handle_crawl_job,
                 "ai_refresh": ai_knowledge.handle_refresh_job, "ai_embed": ai_knowledge.handle_embed_job}

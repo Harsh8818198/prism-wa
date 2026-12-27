@@ -134,6 +134,6 @@ def send_one(cur, tenant_id, key_name: str, body: dict) -> dict:
     except send.SendRefused as exc:
         raise ApiCampaignError(exc.reason, str(exc), 409) from None
     cur.execute("insert into campaign_recipients (tenant_id, campaign_id, contact_id, status, outbox_id) values (%s, %s, %s, 'queued', %s)"
-                " on conflict (campaign_id, contact_id) do update set status = 'queued', outbox_id = excluded.outbox_id", (tenant_id, campaign_id, contact_id, outbox_id))
+                " on conflict (campaign_id, contact_id, row_no) do update set status = 'queued', outbox_id = excluded.outbox_id", (tenant_id, campaign_id, contact_id, outbox_id))
     cur.execute("update campaigns set total = total + 1 where id = %s", (campaign_id,))
     return {"success": True, "message": "queued", "id": str(outbox_id), "contact_created": bool(created), "ignored": ignored}
