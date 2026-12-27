@@ -450,3 +450,15 @@ def test_trying_an_agent_with_a_request_for_a_person_does_not_call_the_model(wor
     aid = world.agent()
     out = in_db(world, lambda cur: ai_agent.test_chat(cur, world.tid, aid, [{"text": "I need a human"}]))
     assert out["handoff"] and world.llm.requests == []
+
+
+def test_a_reopened_chat_gives_the_agent_a_fresh_reply_allowance(world):
+    world.agent(max_replies=1)
+    world.llm.say("First answer.")
+    world.say("hi", "wamid.A1")
+    world.say("and another thing", "wamid.A2")
+    cid = world.db.one("select id from conversations")
+    in_db(world, lambda cur: cur.execute("update conversations set status = 'closed' where id = %s", (cid,)))
+    world.llm.say("Back again.")
+    world.say("what do you sell?", "wamid.A3")
+    assert world.out()[-1] == "Back again."
