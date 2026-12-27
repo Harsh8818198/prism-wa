@@ -225,6 +225,16 @@ def test_a_plain_agent_reads_exactly_as_it_always_did():
     assert system.startswith("You are Aria, a WhatsApp assistant for a business.\nSpeak warmly.\n\nRules:") and system.endswith("(nothing relevant was found)")
 
 
+def test_the_agent_is_told_to_answer_first_and_a_longer_length_the_owner_chose_is_not_overruled():
+    """27-Dec-2026: "What do you sell guys?" was handed to a person because the answer was not in KNOWLEDGE, although the business
+    description said it; and "at most 3 short sentences" overruled the Detailed answer length."""
+    system = ai_agent.build_messages({"name": "Aria", "instructions": "", "profile": {"description": "We build boundary walls."},
+                                      "voice": {"tone": "friendly", "length": "detailed", "language": "match"}}, [], [], "what do you sell?")[0]["content"]
+    assert system.index("We build boundary walls.") < system.index("told above about the business")
+    assert "never hand over for it" in system and "never more than six sentences" in system
+    assert "unless an answer length given above says otherwise" in system
+
+
 # ── details a skill collects ─────────────────────────────────────────────────
 
 def lead_skill(**done):
