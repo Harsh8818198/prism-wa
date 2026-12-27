@@ -149,9 +149,9 @@ class Graph:
 
     # ── the number itself and the profile customers see ──────────────────────
     def phone_number_info(self, token: str, phone_number_id: str) -> dict:
-        """The display name and its review, quality, the daily limit on starting chats (messaging_limit_tier) and speed."""
+        """The display name and its review, quality, the daily limit on starting chats (whatsapp_business_manager_messaging_limit; messaging_limit_tier is Meta's deprecated name) and speed."""
         return self._call("GET", str(phone_number_id), token=token,
-                          query={"fields": "verified_name,name_status,quality_rating,messaging_limit_tier,throughput,display_phone_number,status"})
+                          query={"fields": "verified_name,name_status,quality_rating,messaging_limit_tier,whatsapp_business_manager_messaging_limit,throughput,display_phone_number,status"})
 
     def business_profile(self, token: str, phone_number_id: str) -> dict:
         out = self._call("GET", "%s/whatsapp_business_profile" % phone_number_id, token=token,

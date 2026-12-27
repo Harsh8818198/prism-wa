@@ -318,6 +318,10 @@ def test_a_numbers_limits_are_read_from_meta_and_kept(api):
 
 
 def test_an_unlimited_number_has_no_next_step_and_a_refusal_keeps_what_was_known(api):
+    # Meta's current field wins over the deprecated one, and 2,000 leads on to 10,000
+    api.meta_.info = {"whatsapp_business_manager_messaging_limit": "TIER_2K", "messaging_limit_tier": "TIER_250"}
+    now = api.post("/internal/numbers/refresh").json()["numbers"][0]
+    assert (now["tier"], now["daily_limit"], now["next_limit"]) == ("TIER_2K", 2000, 10000)
     api.meta_.info = {"messaging_limit_tier": "TIER_UNLIMITED", "name_status": "APPROVED"}
     n = api.post("/internal/numbers/refresh").json()["numbers"][0]
     assert n["unlimited"] is True and n["daily_limit"] is None and n["next_limit"] is None
