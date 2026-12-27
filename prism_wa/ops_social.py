@@ -1,0 +1,52 @@
+"""Routes for Instagram and Messenger channels (social.py).
+
+    social   status  connect_start  connect_finish  connect_status  connect_choose  disconnect
+"""
+from __future__ import annotations
+
+import os
+
+from prism_wa import social
+from prism_wa.ops_common import jsonable, managers_only, need
+
+
+def _app_id() -> str:
+    return (os.environ.get("META_APP_ID") or os.environ.get("WA_APP_ID") or "").strip()
+
+
+def status(cur, t, d):
+    return {"accounts": jsonable(social.accounts(cur, t)), "configured": social.GRAPH is not None and social.VAULT is not None, "app_ready": bool(_app_id())}
+
+
+def connect_start(cur, t, d):
+    need(d, "redirect_uri")
+    managers_only(cur, t, d, "connect Instagram or Messenger")
+    return social.start(cur, t, app_id=_app_id(), redirect_uri=d["redirect_uri"])
+
+
+def connect_finish(cur, t, d):
+    need(d, "state", "code")
+    return social.finish(cur, t, state=d["state"], code=d["code"], app_id=_app_id(), app_secret=os.environ.get("META_APP_SECRET") or "")
+
+
+def connect_status(cur, t, d):
+    need(d, "state")
+    return social.status(cur, t, d["state"])
+
+
+def connect_choose(cur, t, d):
+    need(d, "state", "page_id")
+    managers_only(cur, t, d, "connect Instagram or Messenger")
+    return {"accounts": jsonable(social.choose(cur, t, state=d["state"], page_id=str(d["page_id"]), messenger=d.get("messenger") is not False,
+                                               instagram=d.get("instagram") is not False))}
+
+
+def disconnect(cur, t, d):
+    need(d, "account_id")
+    managers_only(cur, t, d, "disconnect Instagram or Messenger")
+    social.disconnect(cur, t, d["account_id"])
+    return {}
+
+
+OPS = {"/internal/social/status": status, "/internal/social/connect_start": connect_start, "/internal/social/connect_finish": connect_finish,
+       "/internal/social/connect_status": connect_status, "/internal/social/connect_choose": connect_choose, "/internal/social/disconnect": disconnect}

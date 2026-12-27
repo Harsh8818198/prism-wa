@@ -71,15 +71,18 @@ def _window_sql(window: Optional[str], now) -> tuple:
 
 
 def list_threads(cur, tenant_id, agent: dict, *, state: Optional[str] = None, window: Optional[str] = None, search: str = "",
-                 filter_=None, limit: int = 100, offset: int = 0) -> dict:
-    """-> {"conversations": [...], "counts": {...}, "total": n}. Counts ignore `state` (they are the tabs) but obey the rest."""
+                 filter_=None, limit: int = 100, offset: int = 0, channel: Optional[str] = None) -> dict:
+    """-> {"conversations": [...], "counts": {...}, "total": n}. Counts ignore `state` (they are the tabs) but obey the rest.
+    `channel` ("whatsapp", "instagram" or "messenger") narrows the list to one kind of chat."""
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     defs = contacts.attribute_defs(cur, tenant_id)
     vis_sql, vis_params = _visibility(cur, tenant_id, agent, defs)
     win_sql, win_params = _window_sql(window, now)
-    base = ["v.tenant_id = %s", "v.channel = 'whatsapp'", vis_sql, win_sql]
-    base_params: list = [tenant_id] + vis_params + win_params
+    if channel and channel not in ("whatsapp", "instagram", "messenger"):
+        raise ValueError("channel must be whatsapp, instagram or messenger")
+    base = ["v.tenant_id = %s"] + (["v.channel = %s"] if channel else []) + [vis_sql, win_sql]
+    base_params: list = [tenant_id] + ([channel] if channel else []) + vis_params + win_params
     if filter_:
         compiled = segments.compile_filter(filter_, defs=defs)
         base.append("(" + compiled.sql + ")")
@@ -87,8 +90,8 @@ def list_threads(cur, tenant_id, agent: dict, *, state: Optional[str] = None, wi
     text = (search or "").strip()
     if text:
         digits = re.sub(r"\D", "", text)
-        clause = "(c.name ilike %s or exists (select 1 from messages q where q.conversation_id = v.id and q.text ilike %s)"
-        base_params += ["%" + text + "%", "%" + text + "%"]
+        clause = "(c.name ilike %s or c.wa_username ilike %s or exists (select 1 from messages q where q.conversation_id = v.id and q.text ilike %s)"
+        base_params += ["%" + text + "%", "%" + text + "%", "%" + text + "%"]
         if len(digits) >= 3:
             clause += " or c.phone like %s"
             base_params.append("%" + digits + "%")
@@ -112,7 +115,7 @@ def list_threads(cur, tenant_id, agent: dict, *, state: Optional[str] = None, wi
     limit = max(1, min(int(limit or 100), MAX_LIMIT))
     cur.execute(
         "select v.id, v.contact_id, v.status, v.assignee_id, (select a.name from agents a where a.id = v.assignee_id), v.last_active_at,"
-        " v.last_inbound_at, v.requested_at, c.name, c.phone, c.opt_out, c.blocked, c.tags, lm.text, lm.direction, lm.msg_type"
+        " v.last_inbound_at, v.requested_at, c.name, c.phone, c.opt_out, c.blocked, c.tags, lm.text, lm.direction, lm.msg_type, v.channel, c.wa_username"
         " from conversations v join contacts c on c.id = v.contact_id"
         " left join lateral (select m.text, m.direction, m.msg_type from messages m where m.conversation_id = v.id"
         "   order by m.created_at desc limit 1) lm on true"
@@ -122,22 +125,22 @@ def list_threads(cur, tenant_id, agent: dict, *, state: Optional[str] = None, wi
     masked = bool(agent["masked"] and agent["role"] == "agent")
     out = []
     for (cid, contact_id, status, assignee, assignee_name, last_active, last_in, requested, name, phone, opt_out, blocked, tags,
-         last_text, last_dir, last_type) in cur.fetchall():
+         last_text, last_dir, last_type, channel, handle) in cur.fetchall():
         out.append({"id": cid, "contact_id": contact_id, "status": status, "assignee_id": assignee, "assignee_name": assignee_name,
                     "last_active_at": last_active, "last_inbound_at": last_in, "requested_at": requested, "contact_name": name,
                     "contact_phone": mask_phone(phone) if masked else phone, "opt_out": bool(opt_out), "blocked": bool(blocked),
                     "tags": list(tags or []), "last_text": last_text or "", "last_direction": last_dir or "", "last_type": last_type or "text",
-                    "window_open": bool(last_in and now - last_in < WINDOW), "channel": "whatsapp"})
+                    "window_open": bool(last_in and now - last_in < WINDOW), "channel": channel or "whatsapp", "handle": handle or ""})
     return {"conversations": out, "counts": counts, "total": total}
 
 
 def _conversation_row(cur, tenant_id, agent: dict, conversation_id) -> dict:
-    cur.execute("select v.id, v.contact_id, v.status, v.assignee_id, v.last_inbound_at, v.last_active_at, c.name, c.phone, c.opt_out, c.blocked"
+    cur.execute("select v.id, v.contact_id, v.status, v.assignee_id, v.last_inbound_at, v.last_active_at, c.name, c.phone, c.opt_out, c.blocked, v.channel, c.wa_username"
                 " from conversations v join contacts c on c.id = v.contact_id where v.id = %s and v.tenant_id = %s", (conversation_id, tenant_id))
     row = cur.fetchone()
     if row is None:
         raise inbox.InboxError("unknown_conversation", "that chat is not in this workspace")
-    cols = ("id", "contact_id", "status", "assignee_id", "last_inbound_at", "last_active_at", "contact_name", "contact_phone", "opt_out", "blocked")
+    cols = ("id", "contact_id", "status", "assignee_id", "last_inbound_at", "last_active_at", "contact_name", "contact_phone", "opt_out", "blocked", "channel", "handle")
     conv = dict(zip(cols, row))
     if agent["role"] == "agent" and conv["assignee_id"] is not None and str(conv["assignee_id"]) != str(agent["id"]):
         raise inbox.InboxError("not_yours", "this chat belongs to another agent")
@@ -175,6 +178,8 @@ def send_media(cur, tenant_id, agent: dict, *, conversation_id=None, contact_id=
     if conversation_id:
         conv = _conversation_row(cur, tenant_id, agent, conversation_id)
         contact_id = conv["contact_id"]
+        if conv["channel"] in ("instagram", "messenger"):
+            raise ValueError("Pictures and files can only be sent on WhatsApp for now. Type your reply as text.")
     if not contact_id:
         raise ValueError("say which chat or contact the file is for")
     asset = media.get(cur, tenant_id, asset_id)
@@ -192,6 +197,9 @@ def send_text(cur, tenant_id, agent: dict, *, conversation_id=None, contact_id=N
     if conversation_id:
         conv = _conversation_row(cur, tenant_id, agent, conversation_id)
         contact_id = conv["contact_id"]
+        if conv["channel"] in ("instagram", "messenger"):                     # a person's reply on Instagram or Messenger goes out through the Page, not WhatsApp's queue
+            from prism_wa import social
+            return social.send_text(cur, tenant_id, agent, conversation_id, text, client_ref=client_ref)
     if not contact_id:
         raise ValueError("say which chat or contact the reply is for")
     key = "ui:%s" % (client_ref or "")

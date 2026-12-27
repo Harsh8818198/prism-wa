@@ -76,6 +76,11 @@ class Event:
     errors: tuple = ()
     pricing: dict = field(default_factory=dict)
     conversation: dict = field(default_factory=dict)
+    # Instagram and Messenger (social_events.py): which kind of chat, the account it reached, and the person's id there
+    channel: str = ""               # "instagram" | "messenger"; empty for every WhatsApp event
+    account_id: str = ""            # the Page id (Messenger) or the Instagram account id the message was sent to
+    sender_id: str = ""             # the customer's id on that channel (Page-scoped or Instagram-scoped)
+    echo: bool = False              # a message the BUSINESS sent (from its own app), told back to us
 
     def canonical(self) -> dict:
         """The normalised fields as plain JSON (everything except `raw`)."""

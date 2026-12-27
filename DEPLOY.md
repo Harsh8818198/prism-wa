@@ -414,6 +414,23 @@ with the app closed (`prism_wa/email_out.py`, `email_in.py`, routes in `ops_emai
   - The QR is drawn by `segno` (requirements.txt, pure Python).
   - Plain UPI gives no payment confirmation, so the server never marks anything paid. A button or any message from that number
     stops the reminders.
+* **Instagram and Messenger in the Inbox, AI help, a survey, COD flows (27-Dec-2026, `social.py`, `social_events.py`, `inbox_ai.py`, migration 0034):**
+  - **Done in code, not yet proven live**, like the rest of this file's "Unproven" list. Tested against a fake Graph server only.
+  - Migration 0034 adds `social_accounts` and lets `contact_identities.kind` hold `instagram` and `messenger`. Run it before the new code. It is additive.
+  - **Meta app set-up (by hand, in the Meta dashboard):**
+    - Add the products Messenger and Instagram, and ask for Advanced Access to `pages_messaging`, `instagram_manage_messages`, `pages_manage_metadata`,
+      `pages_show_list`, `pages_read_engagement`, `instagram_basic`. Until Meta approves them, only people with a role on the app can message through it.
+    - Subscribe the **Page** object and the **Instagram** object to the same callback address as WhatsApp (`/webhook/wa`) and the same verify token. Subscribe
+      the fields `messages`, `messaging_postbacks` and `message_echoes`.
+    - Register the licence server's `https://<licence server>/v1/whatsapp/social/callback` as a valid OAuth redirect address (next to the ads one).
+    - `META_APP_ID` (or `WA_APP_ID`) and `META_APP_SECRET` are the same values as for the ads sign-in; no new setting.
+  - Flows, the AI agent, automatic messages and campaigns stay on WhatsApp; a person answers these chats, inside 24 hours of the customer's last message.
+  - **AI help in the Inbox** (`inbox/assist`: summarise, suggest, rewrite, translate) uses the same `WA_LLM_*` settings as the AI agent and needs the AI agent add-on. It
+    is recorded as `aux` model use (not a reply), capped at 1,500 calls a day per workspace (`inbox_ai.DAILY_CAP`).
+  - **Satisfaction survey:** a flow whose trigger is "a chat is resolved" (`{"type": "resolved", "by": "person" | "any"}`) starts after a person resolves a chat whose
+    24-hour window is open. The ready-made flow `csat_after_resolve` writes the contact attribute `CSAT` (1-5); Analytics averages it. While that flow waits for the
+    answer the chat stays closed. **COD flows** (`cod_confirm_order`, `cod_cancel_order`, `cod_to_prepaid`) start on the text of the buttons of the new template
+    `cod_confirm_request`; the cancel flow carries a sample store address that the owner must replace (`needs_edit`).
 
 ## 5b. Connect a number
 

@@ -1,10 +1,11 @@
 """Routes for messages a person sends by hand.
 
     messages   send_template
+    inbox      assist    (AI help for the person typing: summarize, suggest, rewrite, translate)
 """
 from __future__ import annotations
 
-from prism_wa import chat_send, inbox, inbox_view, send
+from prism_wa import chat_send, inbox, inbox_ai, inbox_view, send
 from prism_wa.ops_common import jsonable, need
 
 
@@ -19,7 +20,7 @@ def _caller(cur, t, d) -> dict:
 def inbox_threads(cur, t, d):
     """The chats this person may see, with the counts for the state tabs. `state`, `window` (open|closed), `search`, `filter`."""
     return jsonable(inbox_view.list_threads(cur, t, _caller(cur, t, d), state=d.get("state") or None, window=d.get("window") or None,
-                                            search=d.get("search") or "", filter_=d.get("filter"), limit=int(d.get("limit") or 100),
+                                            search=d.get("search") or "", filter_=d.get("filter"), limit=int(d.get("limit") or 100), channel=d.get("channel") or None,
                                             offset=int(d.get("offset") or 0)))
 
 
@@ -54,5 +55,12 @@ def messages_send_template(cur, t, d):
     return out
 
 
-OPS = {"/internal/messages/send_template": messages_send_template, "/internal/messages/send_text": messages_send_text,
+def inbox_assist(cur, t, d):
+    """AI help for the person typing. Returns text for them to read and edit; sends nothing."""
+    need(d, "conversation_id", "action")
+    return inbox_ai.assist(cur, t, _caller(cur, t, d), conversation_id=d["conversation_id"], action=str(d["action"]), text=str(d.get("text") or ""),
+                           tone=str(d.get("tone") or ""), language=str(d.get("language") or ""))
+
+
+OPS = {"/internal/inbox/assist": inbox_assist, "/internal/messages/send_template": messages_send_template, "/internal/messages/send_text": messages_send_text,
        "/internal/inbox/threads": inbox_threads, "/internal/inbox/thread": inbox_thread}

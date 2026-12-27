@@ -351,5 +351,49 @@ LIBRARY += [
 ]
 
 
+# ── added 27-Dec-2026 (docs/WHATSAPP_COMPETITOR_GAP.md G5, G7): a satisfaction survey after a chat is resolved, and cash-on-delivery order handling ──
+# The COD flows start on the TEXT of the quick-reply button the customer taps ("Confirm order"), which is what WhatsApp sends back whatever payload
+# the sending system attached, so they work with the "COD order confirmation" template from the template library and with any template that
+# has buttons of the same names.
+LIBRARY += [
+    _flow("csat_after_resolve", "Ask how it went when a chat is resolved", "General",
+          "When a person resolves a chat, asks the customer for a score from 1 to 5, keeps it on the contact (the Analytics page averages it) and "
+          "sends a low score to a person at once. The chat stays closed while they answer.",
+          {"type": "resolved", "by": "person"}, "rate", {
+              "rate": _rows("Thanks for chatting with us. How would you rate the help you got?", "Rate us",
+                            ("c5", "5 - Excellent", "s5"), ("c4", "4 - Good", "s4"), ("c3", "3 - Okay", "s3"),
+                            ("c2", "2 - Poor", "s2"), ("c1", "1 - Very poor", "s1")),
+              "s5": {"type": "set_attribute", "key": "CSAT", "value": "5", "next": "thanks"},
+              "s4": {"type": "set_attribute", "key": "CSAT", "value": "4", "next": "thanks"},
+              "s3": {"type": "set_attribute", "key": "CSAT", "value": "3", "next": "thanks"},
+              "s2": {"type": "set_attribute", "key": "CSAT", "value": "2", "next": "low"},
+              "s1": {"type": "set_attribute", "key": "CSAT", "value": "1", "next": "low"},
+              "thanks": _say("Thank you. Your feedback helps us improve."),
+              "low": {"type": "add_tag", "tag": "unhappy-csat", "next": "person"},
+              "person": _hand("We are sorry we missed the mark. A manager will contact you today.", "low satisfaction score")}),
+    _flow("cod_confirm_order", "Cash on delivery: the customer confirms", "Retail",
+          "Starts when the customer taps \"Confirm order\" on your COD confirmation message. Marks the order confirmed on the contact so your team can dispatch.",
+          _kw("Confirm order", match="exact"), "ok", {
+              "ok": {"type": "set_attribute", "key": "CODStatus", "value": "confirmed", "next": "tag"},
+              "tag": {"type": "add_tag", "tag": "cod-confirmed", "next": "done"},
+              "done": _say("Thank you. Your order is confirmed and will be dispatched soon. Please keep the cash ready at delivery.")}),
+    _flow("cod_cancel_order", "Cash on delivery: the customer cancels", "Retail",
+          "Starts when the customer taps \"Cancel order\". Marks it cancelled, tells your store (set the address of your store's cancel endpoint, or remove "
+          "that step) and says goodbye politely.",
+          _kw("Cancel order", match="exact"), "mark", {
+              "mark": {"type": "set_attribute", "key": "CODStatus", "value": "cancelled", "next": "tag"},
+              "tag": {"type": "add_tag", "tag": "cod-cancelled", "next": "store"},
+              "store": {"type": "webhook", "url": "https://example.com/replace-with-your-store-cancel-endpoint", "method": "POST",
+                        "body": "{\"phone\": \"{{phone}}\", \"reason\": \"customer cancelled COD on WhatsApp\"}", "next": "done"},
+              "done": _say("Your order has been cancelled. If you change your mind, just message us.")}, needs_edit=True),
+    _flow("cod_to_prepaid", "Cash on delivery: switch to paying online", "Retail",
+          "Starts when the customer taps \"Pay online\". Sends a payment link for their order (Razorpay or WhatsApp Pay, as set up in the Shop tab).",
+          _kw("Pay online", match="exact"), "link", {
+              "link": {"type": "request_payment", "empty_text": "We could not find an open order for this number. A colleague will help you pay.", "next": "tag"},
+              "tag": {"type": "add_tag", "tag": "cod-converted", "next": "done"},
+              "done": _say("Use the link above to pay now. Your order ships as soon as the payment arrives.")}),
+]
+
+
 def get(key: str):
     return next((item for item in LIBRARY if item["key"] == key), None)

@@ -268,3 +268,6 @@ JOB_HANDLERS[_pack.KIND] = _pack.handle_job                     # 29-Nov-2026: a
 from prism_wa import templates as _templates                    # noqa: E402  (after the registry it extends)
 EVENT_HANDLERS.update(_templates.EVENT_HANDLERS)
 EVENT_HANDLERS.update(coexistence.EVENT_HANDLERS)
+
+from prism_wa import social_events as _social_events           # noqa: E402  (Instagram and Messenger messages, 27-Dec-2026)
+EVENT_HANDLERS.update(_social_events.EVENT_HANDLERS)

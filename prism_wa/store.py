@@ -46,6 +46,13 @@ def route(cur, waba_id: str, phone_number_id: str):
     return None
 
 
+def route_social(cur, channel: str, account_id: str):
+    """The workspace that connected this Instagram or Messenger account, else None."""
+    cur.execute("select tenant_id from social_accounts where kind = %s and external_id = %s", (channel, account_id))
+    row = cur.fetchone()
+    return row[0] if row else None
+
+
 def ingest(conn, events: list) -> IngestResult:
     """Store `events`, enqueue one job for each new routed one, commit.
 
@@ -56,9 +63,9 @@ def ingest(conn, events: list) -> IngestResult:
     try:
         with conn.cursor() as cur:
             for ev in events:
-                key = (ev.waba_id, ev.phone_number_id)
+                key = (ev.waba_id, ev.phone_number_id, ev.channel, ev.account_id)
                 if key not in tenants:
-                    tenants[key] = route(cur, ev.waba_id, ev.phone_number_id)
+                    tenants[key] = route_social(cur, ev.channel, ev.account_id) if ev.channel else route(cur, ev.waba_id, ev.phone_number_id)
                 tenant = tenants[key]
                 cur.execute(
                     "insert into wa_events (tenant_id, dedupe_key, kind, waba_id, phone_number_id,"

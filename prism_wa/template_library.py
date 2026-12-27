@@ -417,6 +417,9 @@ _MORE = [
     _t("invoice_sent", "Invoice sent", "General", U,
        "Hello {{1}}, invoice {{2}} for {{3}} has been sent to your email. Please make the payment by {{4}}. Reply here if you have any questions.",
        ("Asha", "INV-330", "Rs 18,000", "20 October")),
+    _t("cod_confirm_request", "Cash on delivery: please confirm your order", "Retail and e-commerce", U,
+       "Hello {{1}}, we received your order {{2}} for Rs {{3}} with cash on delivery. Please confirm it so we can dispatch it.",
+       ("Asha", "ORD-1042", "1,499"), buttons=(("qr", "Confirm order"), ("qr", "Cancel order"), ("qr", "Pay online"))),
     _t("order_cancelled", "Order cancelled", "General", U,
        "Hello {{1}}, your order {{2}} has been cancelled as you asked. If you paid already, the amount will come "
        "back to you within a few working days.", ("Asha", "ORD-1042")),
