@@ -149,6 +149,10 @@ def test_preflight_enforces_metas_daily_limit_counting_what_was_already_sent(wor
     assert "tier_limit" in codes(r) and "250" in [b for b in r.blocking if b["code"] == "tier_limit"][0]["message"]
     world.db.q("update outbox set updated_at = now() - interval '25 hours'")           # yesterday's don't count
     assert world.do(campaigns.preflight, world.make()).ok
+    # the limit Meta reported for the number wins over the account's older one
+    world.db.q("update outbox set updated_at = now()")
+    world.db.q("update phone_numbers set messaging_tier = 'TIER_2K'")
+    assert "tier_limit" not in codes(world.do(campaigns.preflight, world.make()))
 
 
 def test_an_unknown_tier_assumes_the_lowest_and_says_so(world):

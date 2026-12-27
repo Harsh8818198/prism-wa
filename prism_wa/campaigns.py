@@ -248,7 +248,8 @@ def preflight(cur, tenant_id, campaign_id, *, now: Optional[datetime] = None) ->
                 block("variable_invalid", "Variable %s: %s" % (key, problem))
 
     # the number
-    cur.execute("select p.id, p.quality, w.tier from phone_numbers p join wabas w on w.id = p.waba_id"
+    # messaging_tier is what "check limits with Meta" saves on the number; wabas.tier is only the fallback
+    cur.execute("select p.id, p.quality, coalesce(p.messaging_tier, w.tier) from phone_numbers p join wabas w on w.id = p.waba_id"
                 " where p.tenant_id = %s and (%s::uuid is null or p.id = %s::uuid)",
                 (tenant_id, c["number_id"], c["number_id"]))
     numbers = cur.fetchall()

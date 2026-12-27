@@ -19,12 +19,12 @@ from prism_wa.jobs import utcnow
 from prism_wa.vault import Vault
 
 TIER_LIMITS = {"TIER_50": 50, "TIER_250": 250, "TIER_1K": 1000, "TIER_2K": 2000, "TIER_10K": 10000, "TIER_100K": 100000, "TIER_UNLIMITED": None}
-TIER_ORDER = ("TIER_50", "TIER_250", "TIER_1K", "TIER_10K", "TIER_100K", "TIER_UNLIMITED")
+TIER_ORDER = ("TIER_50", "TIER_250", "TIER_1K", "TIER_2K", "TIER_10K", "TIER_100K", "TIER_UNLIMITED")
 VERTICALS = ("UNDEFINED", "OTHER", "AUTO", "BEAUTY", "APPAREL", "EDU", "ENTERTAIN", "EVENT_PLAN", "FINANCE", "GROCERY", "GOVT", "HOTEL", "HEALTH",
              "NONPROFIT", "PROF_SERVICES", "RETAIL", "TRAVEL", "RESTAURANT", "NOT_A_BIZ")
 ABOUT_MAX, ADDRESS_MAX, DESCRIPTION_MAX, EMAIL_MAX, WEBSITE_MAX, WEBSITES_MAX = 139, 256, 512, 128, 256, 2
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-NUMBER_FIELDS = "verified_name,name_status,quality_rating,messaging_limit_tier,throughput,display_phone_number,status"
+NUMBER_FIELDS = "verified_name,name_status,quality_rating,messaging_limit_tier,whatsapp_business_manager_messaging_limit,throughput,display_phone_number,status"
 PROFILE_FIELDS = "about,address,description,email,profile_picture_url,websites,vertical"
 
 
@@ -75,7 +75,7 @@ def refresh(conn, *, graph: Graph, vault: Vault, tenant_id, now=None) -> list:
             cur.execute("update phone_numbers set messaging_tier = coalesce(%s, messaging_tier), name_status = coalesce(%s, name_status),"
                         " verified_name = coalesce(%s, verified_name), throughput = coalesce(%s, throughput), quality = coalesce(%s, quality),"
                         " status = coalesce(%s, status), display = coalesce(%s, display), limits_checked_at = %s where id = %s",
-                        (info.get("messaging_limit_tier"), info.get("name_status"), info.get("verified_name"),
+                        (info.get("whatsapp_business_manager_messaging_limit") or info.get("messaging_limit_tier"), info.get("name_status"), info.get("verified_name"),
                          (info.get("throughput") or {}).get("level") if isinstance(info.get("throughput"), dict) else info.get("throughput"),
                          info.get("quality_rating"), info.get("status"), info.get("display_phone_number"), now, n["id"]))
         conn.commit()
