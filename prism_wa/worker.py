@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
-from prism_wa import ai_agent, audit, autos, capi, email_in, email_out, embeddings, health, inbox, ingest, jobs, ladder_wa, llm, media, media_store, payments, schedules, send, sso, template_pack, webhooks_out
+from prism_wa import ai_agent, audit, autos, calls, capi, cod, crm, social, social_posts, email_in, email_out, embeddings, health, inbox, ingest, jobs, ladder_wa, llm, media, media_store, payments, schedules, send, sso, template_pack, webhooks_out
 from prism_wa.graph import Graph
 from prism_wa.vault import Vault
 
@@ -70,6 +70,24 @@ def cycle(connect: Callable, *, graph: Graph, vault: Vault, limiter: Optional[se
     except Exception:                                       # noqa: BLE001  (never let this stop sending)
         conn.rollback()
         log.exception("could not run the automatic messages")
+    finally:
+        conn.close()
+    try:                                                    # new contacts into the owner's CRM (HubSpot)
+        out.scheduled += crm.run_due(connect, vault, now=now)
+    except Exception:                                       # noqa: BLE001  (never let this stop sending)
+        log.exception("could not send contacts to the CRM")
+    try:                                                    # Instagram posts whose time has come (and videos Instagram is still preparing)
+        out.scheduled += social_posts.run_due(connect, graph, vault, now=now)
+    except Exception:                                       # noqa: BLE001  (never let this stop sending)
+        log.exception("could not publish the scheduled Instagram posts")
+    conn = connect()
+    try:                                                    # COD orders nobody confirmed: cancelled by silence
+        with conn.cursor() as cur:
+            out.scheduled += cod.run_due(cur, now=now)
+        conn.commit()
+    except Exception:                                       # noqa: BLE001  (never let this stop sending)
+        conn.rollback()
+        log.exception("could not run the COD auto-cancel")
     finally:
         conn.close()
     conn = connect()
@@ -161,6 +179,8 @@ def main() -> None:
     media.configure(graph=graph, vault=vault, store=media_store.from_env(os.environ, connector(dsn)))     # a customer's pictures are kept; ours are sent
     capi.configure(graph=graph, vault=vault)                                                              # a flow's "tell Meta" step
     template_pack.configure(graph=graph, vault=vault)                                                     # a new account's ready-made templates
+    calls.configure(graph=graph, vault=vault)                                                             # the transcript of a WhatsApp call
+    social.configure(graph=graph, vault=vault)                                                            # Instagram and Messenger: replies from flows and the AI agent, naming people, comment to DM, lead ads
     run_forever(connector(dsn), graph=graph, vault=vault)
 
 

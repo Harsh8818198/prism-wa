@@ -26,7 +26,7 @@ from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse
 
-from prism_wa import email_pages, health, hooks, internal, ladder_wa, legal, public_api
+from prism_wa import email_pages, health, hooks, internal, ladder_wa, legal, public_api, social_posts
 from prism_wa.events import normalise
 from prism_wa.social_events import normalise as normalise_social
 from prism_wa.graph import Graph
@@ -70,6 +70,7 @@ def create_app(*, app_secrets: Union[str, Iterable[str]], verify_token: str,
     legal.mount(app)
     email_pages.mount(app, connect=connect)              # the unsubscribe link in e-mail sent from the server
     ladder_wa.mount(app, connect=connect)                # a payment reminder's pay page and its UPI QR
+    social_posts.mount(app, connect=connect)             # /m/<token>: the short-lived public address Instagram fetches a scheduled post's picture or video from
 
     @app.get("/healthz")
     def healthz():

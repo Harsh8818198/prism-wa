@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import os
 
-from prism_wa import social, social_comments, social_ice_breakers
+from prism_wa import social, social_comments, social_ice_breakers, social_menu
 from prism_wa.ops_common import jsonable, managers_only, need
 
 
@@ -101,7 +101,24 @@ def ice_clear(cur, t, d):
     return jsonable(social_ice_breakers.clear(cur, t, d["account_id"]))
 
 
-OPS = {"/internal/social/ice_breakers/get": ice_get, "/internal/social/ice_breakers/save": ice_save, "/internal/social/ice_breakers/clear": ice_clear, "/internal/social/comments/rules": comment_rules_list, "/internal/social/comments/save": comment_rules_save, "/internal/social/comments/delete": comment_rules_delete,
+def menu_get(cur, t, d):
+    need(d, "account_id")
+    return jsonable(social_menu.get(cur, t, d["account_id"]))
+
+
+def menu_save(cur, t, d):
+    need(d, "account_id")
+    managers_only(cur, t, d, "change the menu")
+    return jsonable(social_menu.save(cur, t, d["account_id"], d.get("items") or []))
+
+
+def menu_clear(cur, t, d):
+    need(d, "account_id")
+    managers_only(cur, t, d, "remove the menu")
+    return jsonable(social_menu.clear(cur, t, d["account_id"]))
+
+
+OPS = {"/internal/social/menu/get": menu_get, "/internal/social/menu/save": menu_save, "/internal/social/menu/clear": menu_clear, "/internal/social/ice_breakers/get": ice_get, "/internal/social/ice_breakers/save": ice_save, "/internal/social/ice_breakers/clear": ice_clear, "/internal/social/comments/rules": comment_rules_list, "/internal/social/comments/save": comment_rules_save, "/internal/social/comments/delete": comment_rules_delete,
        "/internal/social/comments/set_enabled": comment_rules_set_enabled, "/internal/social/comments/test": comment_rules_test, "/internal/social/comments/log": comment_log,
        "/internal/social/status": status, "/internal/social/connect_start": connect_start, "/internal/social/connect_finish": connect_finish,
        "/internal/social/connect_status": connect_status, "/internal/social/connect_choose": connect_choose, "/internal/social/disconnect": disconnect}

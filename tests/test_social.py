@@ -165,9 +165,10 @@ def test_connecting_a_page_makes_a_messenger_and_an_instagram_account_and_subscr
     accounts = world.connect()
     assert sorted((a["kind"], a["external_id"], a["username"]) for a in accounts) == [("instagram", IG, "asha_sweets"), ("messenger", PAGE, "")]
     sub = world.meta_.calls_to("/subscribed_apps", "POST")
-    assert len(sub) == 2 and all(c[2] == "Bearer " + world.meta_.page_token for c in sub)
+    assert len(sub) == 3 and all(c[2] == "Bearer " + world.meta_.page_token for c in sub)
     assert sub[0][1] == PAGE + "/subscribed_apps" and "messages" in sub[0][3]["subscribed_fields"] and "feed" in sub[0][3]["subscribed_fields"]      # the Page: chats and comments
-    assert sub[1][1] == IG + "/subscribed_apps" and "comments" in sub[1][3]["subscribed_fields"]                                                       # the Instagram account: comments
+    assert sub[1][1] == PAGE + "/subscribed_apps" and sub[1][3]["subscribed_fields"] == sub[0][3]["subscribed_fields"] + ",leadgen"                    # the same list plus lead forms
+    assert sub[2][1] == IG + "/subscribed_apps" and "comments" in sub[2][3]["subscribed_fields"]                                                       # the Instagram account: comments
     assert "PAGE-TOKEN" not in json.dumps(world.db.q("select token_enc::text from social_accounts"))          # the token is stored encrypted
 
 
