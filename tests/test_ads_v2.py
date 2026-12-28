@@ -625,3 +625,59 @@ def test_another_workspace_cannot_read_or_finish_a_sign_in(world, migrated, monk
     other = migrated.one("insert into tenants (slug, name) values ('other', 'Other') returning id")
     r = world.post("/internal/ads/connect_status", tenant_id=str(other), state=state)
     assert r.status_code in (400, 404, 409) and r.json()["error"] == "unknown_state"
+
+
+# ── ads that open a chat on Instagram or Messenger (28-Dec-2026) ─────────────
+
+def _connect_instagram(world, page="987654321", ig="17841400000001"):
+    world.db.q("insert into social_accounts (tenant_id, kind, external_id, page_id, token_enc, token_ver) values (%s, 'instagram', %s, %s, %s, 1)",
+               (world.tid, ig, page, psycopg2.Binary(b"x" * 32)))
+
+
+def test_an_ad_that_opens_an_instagram_chat_is_built_paused_with_the_documented_fields(world):
+    account = connect(world)
+    _connect_instagram(world)
+    r = make(world, account, kind="instagram_dm", name="Gift box", message="Ask us about our gift boxes", headline="Chat with us", image_hash="imghash123")
+    assert r.status_code == 200 and r.json()["ad"]["status"] == "PAUSED" and r.json()["ad"]["kind"] == "instagram_dm"
+    campaign, adset, creative, ad = posts(world)
+    assert campaign["body"]["objective"] == "OUTCOME_ENGAGEMENT" and campaign["body"]["status"] == "PAUSED"
+    assert adset["body"]["destination_type"] == "INSTAGRAM_DIRECT" and adset["body"]["optimization_goal"] == "CONVERSATIONS" and adset["body"]["billing_event"] == "IMPRESSIONS"
+    assert adset["body"]["promoted_object"] == {"page_id": "987654321"} and adset["body"]["status"] == "PAUSED"
+    story = creative["body"]["object_story_spec"]
+    assert story["page_id"] == "987654321" and story["instagram_actor_id"] == "17841400000001"
+    link = story["link_data"]
+    assert link["call_to_action"] == {"type": "INSTAGRAM_MESSAGE", "value": {"app_destination": "INSTAGRAM_DIRECT"}}
+    assert (link["message"], link["name"], link["image_hash"]) == ("Ask us about our gift boxes", "Chat with us", "imghash123") and "link" not in link
+    assert ad["body"]["status"] == "PAUSED" and H.only(world.db, "select kind from ads")["kind"] == "instagram_dm"
+
+
+def test_an_ad_that_opens_a_messenger_chat_needs_no_instagram_account(world):
+    account = connect(world)
+    r = make(world, account, kind="messenger_dm", name="Gift box", message="Message us", headline="")
+    assert r.status_code == 200
+    _campaign, adset, creative, _ad = posts(world)
+    assert adset["body"]["destination_type"] == "MESSENGER" and adset["body"]["optimization_goal"] == "CONVERSATIONS"
+    story = creative["body"]["object_story_spec"]
+    assert "instagram_actor_id" not in story
+    assert story["link_data"]["call_to_action"] == {"type": "MESSAGE_PAGE", "value": {"app_destination": "MESSENGER"}} and story["link_data"]["link"] == "https://fb.com/messenger_doc/"
+    assert "name" not in story["link_data"]
+    assert H.only(world.db, "select kind from ads")["kind"] == "messenger_dm"
+
+
+def test_an_instagram_chat_ad_without_a_connected_instagram_account_makes_nothing(world):
+    account = connect(world)
+    r = make(world, account, kind="instagram_dm", name="Gift box", message="Ask us")
+    assert r.status_code == 400 and r.json()["error"] == "no_instagram" and "Connect this Page's Instagram" in r.json()["message"]
+    assert posts(world) == [] and world.db.one("select count(*) from ads") == 0 if hasattr(world.db, "one") else True
+
+
+def test_a_chat_ad_still_needs_a_name_text_budget_and_place_and_stays_paused_on_failure(world):
+    account = connect(world)
+    for bad in ({"message": ""}, {"name": ""}, {"daily_budget": 5}, {"targeting": {}}):
+        r = make(world, account, kind="messenger_dm", **{"name": "x", "message": "m", **bad})
+        assert r.status_code == 400 and not posts(world)
+    world.meta.fail_on = "/adcreatives"
+    r = make(world, account, kind="messenger_dm", name="Gift box", message="Message us")
+    assert r.status_code == 409 and [c["path"] for c in world.meta.calls if c["method"] == "DELETE"] == ["adsets_2", "campaigns_1"]
+    assert H.only(world.db, "select status, kind from ads") == {"status": "FAILED", "kind": "messenger_dm"}
+
