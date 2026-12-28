@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import os
 
-from prism_wa import social, social_comments
+from prism_wa import social, social_comments, social_ice_breakers
 from prism_wa.ops_common import jsonable, managers_only, need
 
 
@@ -84,7 +84,24 @@ def comment_log(cur, t, d):
     return {"log": jsonable(social_comments.log_rows(cur, t, int(d.get("limit") or 50)))}
 
 
-OPS = {"/internal/social/comments/rules": comment_rules_list, "/internal/social/comments/save": comment_rules_save, "/internal/social/comments/delete": comment_rules_delete,
+def ice_get(cur, t, d):
+    need(d, "account_id")
+    return jsonable(social_ice_breakers.get(cur, t, d["account_id"]))
+
+
+def ice_save(cur, t, d):
+    need(d, "account_id")
+    managers_only(cur, t, d, "change the ice breakers")
+    return jsonable(social_ice_breakers.save(cur, t, d["account_id"], d.get("items") or []))
+
+
+def ice_clear(cur, t, d):
+    need(d, "account_id")
+    managers_only(cur, t, d, "remove the ice breakers")
+    return jsonable(social_ice_breakers.clear(cur, t, d["account_id"]))
+
+
+OPS = {"/internal/social/ice_breakers/get": ice_get, "/internal/social/ice_breakers/save": ice_save, "/internal/social/ice_breakers/clear": ice_clear, "/internal/social/comments/rules": comment_rules_list, "/internal/social/comments/save": comment_rules_save, "/internal/social/comments/delete": comment_rules_delete,
        "/internal/social/comments/set_enabled": comment_rules_set_enabled, "/internal/social/comments/test": comment_rules_test, "/internal/social/comments/log": comment_log,
        "/internal/social/status": status, "/internal/social/connect_start": connect_start, "/internal/social/connect_finish": connect_finish,
        "/internal/social/connect_status": connect_status, "/internal/social/connect_choose": connect_choose, "/internal/social/disconnect": disconnect}

@@ -30,6 +30,8 @@ STATUS_WORDS = {
 MIN_BUDGET_STEP = 0.2
 
 
+CHAT_KINDS = ("ctwa", "instagram_dm", "messenger_dm")           # an ad whose result is a chat started: on WhatsApp, Instagram or Messenger
+
 def _meta_error(exc: GraphError, what: str):
     return ads.AdsError("meta_refused", "Meta did not %s: %s" % (what, exc.details or exc.message), exc.as_dict())
 
@@ -150,17 +152,17 @@ def suggest(cur, tenant_id, graph: Graph, vault, *, now: Optional[datetime] = No
     costs = []
     for ad_id, t in stats.items():
         kind = goals[ad_id][0]
-        c = t["cost_per_conversation"] if kind == "ctwa" else t["cost_per_lead"] if kind == "leadform" else t["cpc"]
+        c = t["cost_per_conversation"] if kind in CHAT_KINDS else t["cost_per_lead"] if kind == "leadform" else t["cpc"]
         if c:
             costs.append(c)
     middle = statistics.median(costs) if len(costs) >= 3 else None
     made = []
     for ad_id, t in stats.items():
         kind, spec = goals[ad_id]
-        result = t["conversations"] if kind == "ctwa" else t["leads"] if kind == "leadform" else t["clicks"]
-        cost = t["cost_per_conversation"] if kind == "ctwa" else t["cost_per_lead"] if kind == "leadform" else t["cpc"]
+        result = t["conversations"] if kind in CHAT_KINDS else t["leads"] if kind == "leadform" else t["clicks"]
+        cost = t["cost_per_conversation"] if kind in CHAT_KINDS else t["cost_per_lead"] if kind == "leadform" else t["cpc"]
         daily = spec.get("daily_budget")
-        noun = {"ctwa": "chats", "leadform": "leads", "website": "clicks"}[kind]
+        noun = {"ctwa": "chats", "instagram_dm": "chats", "messenger_dm": "chats", "leadform": "leads", "website": "clicks"}[kind]
         if t["spend"] >= max(300.0, 2 * (daily or 10000) / 100.0) and result == 0:
             made.append((ad_id, "pause", "It spent Rs %s in the last seven days and got no %s." % ("{:,.0f}".format(t["spend"]), noun), {}))
         elif middle and cost and cost > 2 * middle and t["spend"] >= 300.0:

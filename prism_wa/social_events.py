@@ -27,6 +27,14 @@ KIND = "social_message"
 LABEL = {"messenger": "Messenger", "instagram": "Instagram"}
 
 
+def _ad_referral(ref: dict) -> dict:
+    """Which ad a chat came from, when it came from one (a click-to-Instagram-Direct or click-to-Messenger ad): {"ad_id", "ref", "ad_title"}, else {}."""
+    if _str(ref.get("source")) != "ADS" or not _str(ref.get("ad_id")):
+        return {}
+    ctx = _dict(ref.get("ads_context_data"))
+    return {"source": "ADS", "ad_id": _str(ref.get("ad_id")), "ref": _str(ref.get("ref"))[:200], "ad_title": _str(ctx.get("ad_title"))[:200]}
+
+
 def normalise(payload: Any) -> list:
     """A webhook payload -> [Event] for an Instagram or Messenger delivery; [] for anything else. Never raises."""
     payload = _dict(payload)
@@ -56,6 +64,7 @@ def normalise(payload: Any) -> list:
             if not customer or customer == account:
                 continue
             words = _str(message.get("text")) or _str(postback.get("title"))
+            referral = _ad_referral(_dict(message.get("referral")) or _dict(postback.get("referral")) or _dict(item.get("referral")))
             payload_id = _str(postback.get("payload")) or _str(_dict(message.get("quick_reply")).get("payload"))
             kinds, links = [], []
             for att in _list(message.get("attachments")):
@@ -74,13 +83,13 @@ def normalise(payload: Any) -> list:
             events.append(Event(kind=KIND, dedupe_key="social:%s:%s" % (channel, mid), waba_id="", phone_number_id="", occurred_at=when,
                                 raw={"object": payload.get("object"), "entry_id": account, "messaging": item}, wamid=mid, msg_type=msg_type, text=shown, payload_id=payload_id,
                                 channel=channel, account_id=account, sender_id=customer, echo=echo,
-                                reply_to=_str(_dict(message.get("reply_to")).get("mid"))))
+                                reply_to=_str(_dict(message.get("reply_to")).get("mid")), referral=referral))
     return events
 
 
 # ── the job ──────────────────────────────────────────────────────────────────
 
-def _contact(cur, tenant_id, channel: str, scoped_id: str, when) -> tuple:
+def _contact(cur, tenant_id, channel: str, scoped_id: str, when, source: str = "") -> tuple:
     """-> (contact_id, created). A person is known by the id the channel gave them."""
     cur.execute("select contact_id from contact_identities where tenant_id = %s and kind = %s and value = %s", (tenant_id, channel, scoped_id))
     row = cur.fetchone()
@@ -89,7 +98,7 @@ def _contact(cur, tenant_id, channel: str, scoped_id: str, when) -> tuple:
                     (when, tenant_id, channel, scoped_id))
         return row[0], False
     cur.execute("insert into contacts (tenant_id, name, source_first_seen, last_seen) values (%s, %s, %s, %s) returning id",
-                (tenant_id, "%s user" % LABEL[channel], channel, when))
+                (tenant_id, "%s user" % LABEL[channel], source or channel, when))
     contact_id = cur.fetchone()[0]
     cur.execute("insert into contact_identities (tenant_id, contact_id, kind, value) values (%s, %s, %s, %s)", (tenant_id, contact_id, channel, scoped_id))
     return contact_id, True
@@ -103,7 +112,8 @@ def on_message(cur, tenant_id, event: dict) -> None:
     if channel not in OBJECTS.values() or not (account and scoped):
         raise Skip("a social message without an account or a sender")
     when = event["occurred_at"] or event["received_at"]
-    contact_id, created = _contact(cur, tenant_id, channel, scoped, when)
+    ad = c.get("referral") or {}
+    contact_id, created = _contact(cur, tenant_id, channel, scoped, when, (channel + "_ad") if ad.get("ad_id") else "")        # a person who came from an ad is counted as one
     if created:
         social.name_the_contact(cur, tenant_id, contact_id, channel, account, scoped)           # a name and a handle, when Meta will say (never blocks the message)
     echo = bool(c.get("echo"))
@@ -133,13 +143,31 @@ def on_message(cur, tenant_id, event: dict) -> None:
     webhooks_out.emit(cur, tenant_id, "message.received", lambda: {
         "message_id": str(stored[0]), "conversation_id": str(conversation_id), "contact_id": str(contact_id), "wamid": mid, "type": c.get("msg_type"),
         "text": (c.get("text") or "")[:1000], "channel": channel, "received_at": when.isoformat()})
-    cur.execute("update contacts set last_seen = greatest(last_seen, %s) where id = %s", (when, contact_id))
+    cur.execute("update contacts set last_seen = greatest(last_seen, %s), first_msg_tag = coalesce(first_msg_tag, %s) where id = %s",
+                (when, ("ad:%s" % ad["ad_id"]) if ad.get("ad_id") else None, contact_id))
     inbox.on_customer_message(cur, tenant_id, conversation_id, when)               # a closed chat reopens, unassigned, for a person to pick up
     # A flow answers first, then an AI agent; the welcome / out-of-hours message is only for chats a bot did not take. They send through send.py, which knows
     # these chats (social.deliver), so they work here exactly as on WhatsApp, inside 24 hours. Pictures, files and templates are not available on these channels.
-    from prism_wa import ingest as _ingest
+    from prism_wa import ingest as _ingest, social_ice_breakers
+    ready = social_ice_breakers.answer_for(cur, tenant_id, channel, account, c.get("payload_id") or "")
+    if ready and _ice_breaker_reply(cur, tenant_id, contact_id, conversation_id, ready, when, mid or ""):
+        return                                                                    # a tapped ice breaker with a ready answer: sent, and no bot answers over it
     if not _ingest._bots_answer(cur, tenant_id, contact_id, conversation_id, c, when):
         inbox.maybe_auto_reply(cur, tenant_id, contact_id, conversation_id, when, wamid=mid or "")
+
+
+def _ice_breaker_reply(cur, tenant_id, contact_id, conversation_id, text: str, when, mid: str) -> bool:
+    """Send the ready answer of a tapped ice breaker, unless a person has the chat. -> True when it was sent."""
+    from prism_wa import send
+    cur.execute("select status, bot_paused from conversations where id = %s", (conversation_id,))
+    row = cur.fetchone()
+    if row and (row[0] in inbox.OWNED or row[0] == "requesting" or row[1]):
+        return False
+    try:
+        send.enqueue_text(cur, tenant_id, contact_id=contact_id, text=text, sender="autoreply", now=when, idem_key="ice:%s" % mid)
+    except send.SendRefused:
+        return False
+    return True
 
 
 EVENT_HANDLERS = {KIND: on_message}

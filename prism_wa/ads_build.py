@@ -24,8 +24,13 @@ from prism_wa import ads, media
 from prism_wa.graph import Graph, GraphError
 from prism_wa.vault import Vault
 
-KINDS = ("ctwa", "website", "leadform")
-OBJECTIVES = {"ctwa": "OUTCOME_ENGAGEMENT", "website": "OUTCOME_TRAFFIC", "leadform": "OUTCOME_LEADS"}
+KINDS = ("ctwa", "website", "leadform", "instagram_dm", "messenger_dm")
+OBJECTIVES = {"ctwa": "OUTCOME_ENGAGEMENT", "website": "OUTCOME_TRAFFIC", "leadform": "OUTCOME_LEADS", "instagram_dm": "OUTCOME_ENGAGEMENT", "messenger_dm": "OUTCOME_ENGAGEMENT"}
+# Ads whose button opens a chat on Instagram or Messenger (Marketing API, "Ads that Click to Instagram" and "Click to Messenger", read 28-Dec-2026):
+# kind -> (the ad set's destination_type, the creative's call-to-action type, its app_destination)
+DM_KINDS = {"instagram_dm": ("INSTAGRAM_DIRECT", "INSTAGRAM_MESSAGE", "INSTAGRAM_DIRECT"), "messenger_dm": ("MESSENGER", "MESSAGE_PAGE", "MESSENGER")}
+MESSENGER_LINK = "https://fb.com/messenger_doc/"
+IG_ACCOUNT_FIELD = "instagram_actor_id"          # the Instagram guide names this; the Messenger guide's Instagram example says instagram_user_id. One constant to change if Meta refuses it.
 WEBSITE_CTAS = ("LEARN_MORE", "SHOP_NOW", "SIGN_UP", "CONTACT_US", "GET_QUOTE", "BOOK_TRAVEL", "APPLY_NOW", "DOWNLOAD", "ORDER_NOW", "SUBSCRIBE", "GET_OFFER")
 LEAD_CTAS = ("SIGN_UP", "LEARN_MORE", "GET_QUOTE", "APPLY_NOW", "SUBSCRIBE", "CONTACT_US")
 FORM_QUESTIONS = ("FULL_NAME", "FIRST_NAME", "LAST_NAME", "PHONE", "EMAIL", "CITY", "STATE", "ZIP", "COMPANY_NAME", "JOB_TITLE")
@@ -124,7 +129,7 @@ def build_spec(d: dict) -> dict:
     """What an ad needs, for any kind, checked and normalised. Raises AdsError with a reason the screen can show beside a field."""
     kind = d.get("kind") or "ctwa"
     if kind not in KINDS:
-        raise ads.AdsError("bad_kind", "an ad is a chat on WhatsApp, a visit to a website, or a lead form")
+        raise ads.AdsError("bad_kind", "an ad is a chat on WhatsApp, Instagram or Messenger, a visit to a website, or a lead form")
     targeting = clean_targeting(d.get("targeting") or {})
     daily = d.get("daily_budget") if d.get("lifetime_budget") is None else None
     if kind == "ctwa":
@@ -152,6 +157,8 @@ def build_spec(d: dict) -> dict:
         if not (isinstance(d.get("daily_budget"), int) and not isinstance(d.get("daily_budget"), bool) and d["daily_budget"] >= ads.MIN_DAILY_BUDGET):
             raise ads.AdsError("bad_budget", "the daily budget is a whole number of the smallest currency unit (paise)")
         spec["daily_budget"] = d["daily_budget"]
+    if kind in DM_KINDS:
+        return spec                                                 # a chat ad needs no button text or address: the button opens the chat
     if kind == "website":
         spec["link"] = _link(d.get("link"))
         spec["cta"] = d.get("cta") or "LEARN_MORE"
@@ -235,6 +242,15 @@ def make_lead_form(graph: Graph, acct: dict, spec: dict) -> str:
     return graph._call("POST", "%s/leadgen_forms" % acct["page_id"], token=_page_token(graph, acct), body=body)["id"]
 
 
+def _instagram_account(cur, tenant_id, page_id: str) -> str:
+    """The Instagram account connected through this Page (Settings, Instagram and Messenger): the ad is shown as coming from it."""
+    cur.execute("select external_id from social_accounts where tenant_id = %s and kind = 'instagram' and page_id = %s order by connected_at limit 1", (tenant_id, page_id))
+    row = cur.fetchone()
+    if row is None:
+        raise ads.AdsError("no_instagram", "Connect this Page's Instagram account first (Settings, Instagram and Messenger): the ad opens a chat there.")
+    return row[0]
+
+
 def create_ad(cur, tenant_id, graph: Graph, vault: Vault, account_id, spec: dict) -> dict:
     """Make the ad, paused. Click-to-WhatsApp ads go through ads.create_ctwa_ad; the others are built here the same way, and a failure takes back what was made."""
     kind = spec.get("kind") or "ctwa"
@@ -243,6 +259,7 @@ def create_ad(cur, tenant_id, graph: Graph, vault: Vault, account_id, spec: dict
         cur.execute("update ads set kind = 'ctwa' where id = %s", (out["id"],))
         return out
     acct = ads._account(cur, tenant_id, vault, account_id)
+    instagram = _instagram_account(cur, tenant_id, acct["page_id"]) if kind == "instagram_dm" else ""          # looked up first: nothing is made for an ad that cannot be
     made: dict = {}
     try:
         if kind == "leadform" and not spec["form"].get("id"):
@@ -257,6 +274,8 @@ def create_ad(cur, tenant_id, graph: Graph, vault: Vault, account_id, spec: dict
             adset.update(optimization_goal="LANDING_PAGE_VIEWS" if spec["optimize_for"] == "landing_page_views" else "LINK_CLICKS", destination_type="WEBSITE")
             if spec.get("pixel_id"):
                 adset["promoted_object"] = {"pixel_id": spec["pixel_id"], "custom_event_type": "PAGE_VIEW"}
+        elif kind in DM_KINDS:
+            adset.update(optimization_goal="CONVERSATIONS", destination_type=DM_KINDS[kind][0], promoted_object={"page_id": acct["page_id"]})
         else:
             adset.update(optimization_goal="LEAD_GENERATION", destination_type="ON_AD", promoted_object={"page_id": acct["page_id"]})
         for key in ("start_time", "end_time"):
@@ -270,12 +289,20 @@ def create_ad(cur, tenant_id, graph: Graph, vault: Vault, account_id, spec: dict
             link["description"] = spec["description"]
         if spec["image_hash"]:
             link["image_hash"] = spec["image_hash"]
-        if kind == "website":
+        story = {"page_id": acct["page_id"], "link_data": link}
+        if kind in DM_KINDS:
+            _destination, cta, app = DM_KINDS[kind]
+            link["call_to_action"] = {"type": cta, "value": {"app_destination": app}}
+            if kind == "messenger_dm":
+                link["link"] = MESSENGER_LINK
+            else:
+                story[IG_ACCOUNT_FIELD] = instagram
+        elif kind == "website":
             link.update(link=spec["link"], call_to_action={"type": spec["cta"], "value": {"link": spec["link"]}})
         else:
             link.update(link="https://fb.me/", call_to_action={"type": spec["cta"], "value": {"lead_gen_form_id": spec["form"]["id"]}})
         made["creative"] = graph._call("POST", "%s/adcreatives" % acct["act"], token=acct["token"], body={
-            "name": spec["name"] + " - creative", "object_story_spec": {"page_id": acct["page_id"], "link_data": link}})["id"]
+            "name": spec["name"] + " - creative", "object_story_spec": story})["id"]
         made["ad"] = graph._call("POST", "%s/ads" % acct["act"], token=acct["token"], body={
             "name": spec["name"], "adset_id": made["adset"], "creative": {"creative_id": made["creative"]}, "status": "PAUSED"})["id"]
     except GraphError as exc:
