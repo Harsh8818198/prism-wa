@@ -33,7 +33,7 @@ log = logging.getLogger("prism_wa.social")
 KINDS = ("instagram", "messenger")
 LABEL = {"messenger": "Messenger", "instagram": "Instagram"}
 SCOPES = ("pages_show_list", "pages_messaging", "pages_manage_metadata", "pages_read_engagement", "pages_manage_engagement", "instagram_basic",
-          "instagram_manage_messages", "instagram_manage_comments", "business_management", "leads_retrieval")
+          "instagram_manage_messages", "instagram_manage_comments", "business_management", "leads_retrieval", "instagram_content_publish")
 SUBSCRIBE = "messages,messaging_postbacks,message_echoes,feed"                  # feed: comments on the Page's posts (comment to DM)
 SUBSCRIBE_LEADS = SUBSCRIBE + ",leadgen"                                      # lead-form submissions (lead ads): tried after the main subscribe, and never fatal
 SUBSCRIBE_IG = "comments,live_comments,mentions"                                # comments on the Instagram account's posts, reels and lives

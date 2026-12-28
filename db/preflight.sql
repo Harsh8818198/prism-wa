@@ -138,6 +138,10 @@ select jsonb_pretty(jsonb_build_object(
                                   'cod_settings',
                                   'cod_orders',
                                   'lead_ad_leads',
+                                  'social_posts',
+                                  'public_media_links',
+                                  'crm_connections',
+                                  'crm_links',
                                   'call_permissions',
                                   'comment_rules',
                                   'comment_log']) as t

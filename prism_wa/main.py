@@ -34,7 +34,7 @@ import os
 
 import psycopg2
 
-from prism_wa import ai_agent, capi, embedded, embeddings, llm, media, calls, media_store, migrate, payments, social, template_pack
+from prism_wa import ai_agent, capi, embedded, embeddings, llm, media, calls, media_store, migrate, ops_crm, payments, social, template_pack
 from prism_wa.app import create_app
 from prism_wa.graph import Graph
 from prism_wa.vault import Vault
@@ -113,6 +113,7 @@ def create_app_from_env(env=None):
     capi.configure(graph=graph, vault=vault)                                                    # telling Meta what an ad earned
     calls.configure(graph=graph, vault=vault)                                                   # WhatsApp calling: answering, ringing back, the transcript
     social.configure(graph=graph, vault=vault)                                                  # Instagram and Messenger: connecting, naming people, replying
+    ops_crm.configure(vault)                                                                    # connecting a CRM (the token is kept encrypted)
     template_pack.configure(graph=graph, vault=vault)                                           # the embedded worker submits a new account's templates
     app = create_app(app_secrets=secrets, verify_token=token, connect=connector(dsn),
                      internal_token=env.get("WA_INTERNAL_TOKEN", "").strip(),
