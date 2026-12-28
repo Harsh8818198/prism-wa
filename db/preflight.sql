@@ -131,7 +131,13 @@ select jsonb_pretty(jsonb_build_object(
                                   'email_events',
                                   'email_suppressions',
                                   'email_enrolment_files',
-                                  'email_wa_sends']) as t
+                                  'email_wa_sends',
+                                  'social_accounts',
+                                  'calls',
+                                  'voice_agent_settings',
+                                  'call_permissions',
+                                  'comment_rules',
+                                  'comment_log']) as t
                        where to_regclass('public.' || t) is not null),
   'postgres_version', current_setting('server_version')
 ));

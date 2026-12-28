@@ -1,0 +1,18 @@
+# The AI voice agent's process (prism_wa/voice_worker.py): answers WhatsApp calls with a talking AI. Opt-in; see DEPLOY.md "AI voice agent".
+#   docker build -f Dockerfile.voice -t prism-wa-voice .
+#   docker run --env-file .env --network host prism-wa-voice
+# It needs what a web host usually cannot give: open UDP (WebRTC media), a steady CPU and a public address. It has no port of its own and nothing calls it.
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+WORKDIR /app
+
+COPY requirements.txt requirements-voice.txt ./
+RUN pip install -r requirements.txt -r requirements-voice.txt
+
+COPY prism_wa ./prism_wa
+COPY db ./db
+
+RUN useradd --system --no-create-home prismwa
+USER prismwa
+CMD ["python", "-m", "prism_wa.voice_worker"]

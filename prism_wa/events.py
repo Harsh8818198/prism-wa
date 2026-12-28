@@ -76,6 +76,12 @@ class Event:
     errors: tuple = ()
     pricing: dict = field(default_factory=dict)
     conversation: dict = field(default_factory=dict)
+    # Instagram and Messenger (social_events.py): which kind of chat, the account it reached, and the person's id there
+    channel: str = ""               # "instagram" | "messenger"; empty for every WhatsApp event
+    account_id: str = ""            # the Page id (Messenger) or the Instagram account id the message was sent to
+    sender_id: str = ""             # the customer's id on that channel (Page-scoped or Instagram-scoped)
+    echo: bool = False              # a message the BUSINESS sent (from its own app), told back to us
+    call: dict = field(default_factory=dict)   # a WhatsApp call event (calls.py): event, id, direction, sdp, status, times, error, media ids
 
     def canonical(self) -> dict:
         """The normalised fields as plain JSON (everything except `raw`)."""
@@ -137,6 +143,8 @@ def normalise(payload: Any) -> list:
             value = _dict(change.get("value"))
             if name == "messages":
                 events.extend(_from_messages(waba, value))
+            elif name == "calls":
+                events.extend(_from_calls(waba, value))
             else:
                 events.append(_from_account_change(waba, name, value, entry.get("time")))
     return events
@@ -151,6 +159,45 @@ def _from_messages(waba: str, value: dict) -> list:
         out.append(_message(waba, pnid, meta, contacts, _dict(m)))
     for s in _list(value.get("statuses")):
         out.append(_status(waba, pnid, meta, _dict(s)))
+    return out
+
+
+def _from_calls(waba: str, value: dict) -> list:
+    """The "calls" field: a call connecting, a status change (ringing, accepted, rejected), a call ending, and the recording or transcript being ready.
+    Meta never says "answered" for a call a PERSON took: that is us accepting it. Never raises; a shape we do not know is skipped."""
+    meta = _dict(value.get("metadata"))
+    pnid = _str(meta.get("phone_number_id"))
+    contacts = [_dict(c) for c in _list(value.get("contacts"))]
+    out = []
+    for c in _list(value.get("calls")):
+        c = _dict(c)
+        cid = _str(c.get("id"))
+        event = _str(c.get("event"))
+        if not (cid and event):
+            continue
+        inbound = _str(c.get("direction")) == "USER_INITIATED" or (not c.get("direction") and bool(c.get("from_user_id") or c.get("from")))
+        phone = _str(c.get("from") if inbound else c.get("to")) or ""
+        bsuid = _str(c.get("from_user_id") if inbound else c.get("to_user_id")) or ""
+        profile = _contact_for(contacts, phone, bsuid)
+        session = _dict(c.get("session"))
+        data = {"event": event, "id": cid, "direction": _str(c.get("direction")), "sdp_type": _str(session.get("sdp_type")), "sdp": _str(session.get("sdp")),
+                "status": _str(c.get("status")), "start_time": _str(c.get("start_time")), "end_time": _str(c.get("end_time")),
+                "duration": c.get("duration") if isinstance(c.get("duration"), int) else None,
+                "errors": [{"code": _dict(e).get("code"), "message": _str(_dict(e).get("message"))} for e in _list(value.get("errors"))],
+                "recording_id": _str(_dict(_dict(c.get("call_recording")).get("audio")).get("id")),
+                "transcript_id": _str(_dict(_dict(c.get("call_transcript")).get("document")).get("id"))}
+        out.append(Event(kind="call", dedupe_key="call:%s:%s:%s" % (cid, event, _str(c.get("timestamp"))), waba_id=waba, phone_number_id=pnid,
+                         occurred_at=_when(c.get("timestamp")), raw={"field": "calls", "call": c}, wa_id=phone, bsuid=bsuid,
+                         profile_name=_str(_dict(profile.get("profile")).get("name")), username=_str(_dict(profile.get("profile")).get("username")), call=data))
+    for s in _list(value.get("statuses")):
+        s = _dict(s)
+        if _str(s.get("type")) != "call" or not _str(s.get("id")):
+            continue
+        phone = _str(s.get("recipient_id"))
+        out.append(Event(kind="call", dedupe_key="call:%s:status:%s:%s" % (_str(s.get("id")), _str(s.get("status")), _str(s.get("timestamp"))), waba_id=waba,
+                         phone_number_id=pnid, occurred_at=_when(s.get("timestamp")), raw={"field": "calls", "status": s}, wa_id=phone,
+                         bsuid=_str(s.get("recipient_user_id")), call={"event": "status", "id": _str(s.get("id")), "direction": "BUSINESS_INITIATED",
+                                                                       "status": _str(s.get("status")).upper()}))
     return out
 
 
@@ -181,6 +228,8 @@ def _message(waba: str, pnid: str, meta: dict, contacts: list, m: dict) -> Event
         if sub in ("button_reply", "list_reply"):
             mtype = sub
             payload_id, text = _str(reply.get("id")), _str(reply.get("title"))
+        elif sub == "call_permission_reply":        # "May we call you?" answered: show it in the chat in words (calls.py reads the details)
+            text = "Allowed calls from you" if _str(reply.get("response")).lower() in ("accept", "accepted", "granted") else "Declined calls from you"
         elif sub == "nfm_reply":                    # a WhatsApp Flow's answers (JSON stays in raw)
             mtype = "flow_reply"
             payload_id, text = _str(reply.get("name")), _str(reply.get("body"))

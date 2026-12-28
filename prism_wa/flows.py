@@ -42,7 +42,7 @@ CAPI_EVENTS = ("Lead", "Purchase", "ViewContent", "CompleteRegistration", "Conta
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
-TRIGGER_TYPES = ("keyword", "regex", "first_message", "default", "ad", "button")
+TRIGGER_TYPES = ("keyword", "regex", "first_message", "default", "ad", "button", "resolved")
 EXPLICIT_TRIGGERS = ("keyword", "regex", "ad", "button")          # these start a flow even mid-way through another
 VALIDATORS = ("text", "number", "email", "phone", "date", "options", "regex")
 CONDITION_FIELDS_RE = re.compile(r"^(message|tag|hours|weekday|date|time|holiday|attr:[A-Za-z][A-Za-z0-9_]{0,39}|var:[A-Za-z][A-Za-z0-9_]{0,39})$")
@@ -143,6 +143,9 @@ def validate_trigger(trigger) -> list:
     elif kind == "button":
         if not (isinstance(trigger.get("payload"), str) and 1 <= len(trigger["payload"]) <= 256):
             err("bad_trigger", "Give the button payload that starts this flow.")
+    elif kind == "resolved":
+        if trigger.get("by", "person") not in ("person", "any"):
+            err("bad_trigger", "A 'chat resolved' trigger can start after a person resolves it (person) or after any close (any).")
     return out
 
 

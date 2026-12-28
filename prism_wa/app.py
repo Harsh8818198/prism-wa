@@ -28,6 +28,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 
 from prism_wa import email_pages, health, hooks, internal, ladder_wa, legal, public_api
 from prism_wa.events import normalise
+from prism_wa.social_events import normalise as normalise_social
 from prism_wa.graph import Graph
 from prism_wa.signature import verify_signature
 from prism_wa.store import ingest
@@ -100,7 +101,7 @@ def create_app(*, app_secrets: Union[str, Iterable[str]], verify_token: str,
         except ValueError:
             return JSONResponse({"error": "invalid json"}, status_code=400)
 
-        events = normalise(payload)
+        events = normalise(payload) or normalise_social(payload)
         if not events:
             return {"ok": True, "events": 0}
         try:

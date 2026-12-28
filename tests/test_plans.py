@@ -122,7 +122,7 @@ def test_the_catalogue_lists_every_tier_price_limit_feature_and_add_on():
     assert [t["price"] for t in c["tiers"]] == [0, 1250, 2500, 6000, 45000, None]      # the printed price sheet
     pro = next(t for t in c["tiers"] if t["plan"] == "pro")
     assert "scheduler" in pro["features"] and "number_masking" not in pro["features"] and pro["limits"]["tags"] == 100
-    assert {a["addon"]: a["price"] for a in c["addons"]} == {"chatbot": 1500, "ai_agent": 1000, "seat": 500}
+    assert {a["addon"]: a["price"] for a in c["addons"]} == {"chatbot": 1500, "ai_agent": 1000, "voice_agent": 3500, "seat": 500}
     assert c["billing_discount"] == {}                          # the sheet's longer terms are totals, not a percentage
     assert {t["plan"]: t["totals"] for t in c["tiers"] if t["totals"]} == {
         "basic": {"half_yearly": 7000, "yearly": 13000}, "pro": {"half_yearly": 14500, "yearly": 26500},

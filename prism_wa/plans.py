@@ -29,7 +29,7 @@ FREE_FEATURES = frozenset({"ads_manager", "integrations"})
 BASIC_FEATURES = FREE_FEATURES | {"broadcast", "retargeting", "template_api", "multi_agent", "transfer", "monitor"}
 PRO_FEATURES = BASIC_FEATURES | {"scheduler", "csv_scheduler", "click_tracking", "auto_retry", "smart_routing",
                                  "agent_rules", "access_control", "project_api", "budget_analytics",
-                                 "carousel_click_tracking", "flow_delay", "flow_timeout", "commerce", "forms"}
+                                 "carousel_click_tracking", "flow_delay", "flow_timeout", "commerce", "forms", "calling"}
 PREMIUM_FEATURES = PRO_FEATURES | {"number_masking", "reports_download", "template_ttl", "webhooks",
                                    "duplicate_csv", "multi_ad_flow", "priority_support", "turbo_onboarding"}
 UNLIMITED_FEATURES = PREMIUM_FEATURES | {"dedicated_manager", "white_label"}
@@ -63,6 +63,9 @@ LABELS = {"free": "Free", "basic": "Basic", "pro": "Pro", "premium": "Premium", 
 ADDONS = {
     "chatbot": {"label": "Chatbot flows", "features": frozenset({"flows"}), "limits": {"flows": 5}},
     "ai_agent": {"label": "AI agent", "features": frozenset({"ai_agent"}), "limits": {"ai_messages": 1000}},
+    # Answers WhatsApp calls with a talking AI. Every minute costs us real money, so no tier includes it (not even Enterprise: "unlimited" would be a blank cheque):
+    # it is bought, with a monthly minutes allowance that is read by voice_agent.allowance(), not by the tier limits.
+    "voice_agent": {"label": "AI voice agent", "features": frozenset({"voice_agent"}), "limits": {"voice_minutes": 300}},
 }
 SEAT_PREFIX = "seats"                           # "seats3": three agent seats beyond the plan's own
 
@@ -70,7 +73,7 @@ SEAT_PREFIX = "seats"                           # "seats3": three agent seats be
 # ("Prism WhatsApp, Plans & pricing", given out at the VCCI expo, December 2026): change both together. The sheet does
 # not list Free, Unlimited or Enterprise. None = "talk to us".
 PRICES = {"free": 0, "basic": 1250, "pro": 2500, "premium": 6000, "unlimited": 45000, "enterprise": None}
-ADDON_PRICES = {"chatbot": 1500, "ai_agent": 1000, "seat": 500}
+ADDON_PRICES = {"chatbot": 1500, "ai_agent": 1000, "voice_agent": 3500, "seat": 500}      # voice_agent is not on the printed sheet: 3500 (300 minutes) is a placeholder, the owner's to set
 # What six or twelve months paid at once cost in all — the sheet's own totals, which are not one percentage off.
 TERM_TOTALS = {"basic": {"half_yearly": 7000, "yearly": 13000},
                "pro": {"half_yearly": 14500, "yearly": 26500},
@@ -89,7 +92,7 @@ FEATURE_LABELS = (
     ("click_tracking", "Campaign click tracking"), ("budget_analytics", "Campaign budget & analytics"),
     ("project_api", "Project APIs"), ("agent_rules", "Custom agent rules"), ("access_control", "User access control"),
     ("auto_retry", "Automatic failed-message retry"), ("flow_delay", "Time delay & timeout in chatbot flows"),
-    ("commerce", "Shop, catalog & payments"), ("forms", "WhatsApp forms"),
+    ("commerce", "Shop, catalog & payments"), ("forms", "WhatsApp forms"), ("calling", "WhatsApp calling"),
     ("number_masking", "Number masking"), ("reports_download", "Download reports"), ("template_ttl", "Template TTL"),
     ("webhooks", "Webhooks"), ("duplicate_csv", "Duplicate contacts in a CSV broadcast"),
     ("multi_ad_flow", "Several ads into one chatbot flow"), ("priority_support", "Priority support"),

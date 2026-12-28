@@ -1006,6 +1006,29 @@ def on_inbound(cur, tenant_id, *, contact_id, conversation_id, canonical: dict, 
     return False
 
 
+def on_resolved(cur, tenant_id, *, conversation_id, contact_id, by_person: bool, now: datetime) -> bool:
+    """A chat has just been resolved. Start the first switched-on flow whose trigger is "resolved" (a satisfaction survey, a thank-you).
+
+    By default such a flow follows a resolve by a PERSON; `"by": "any"` also follows a chat the system closed after a quiet day. It is
+    only started while the 24-hour window is open (a free-form question outside it would be refused by WhatsApp), and never for a contact
+    who opted out. -> True when one started."""
+    if not plans.has(plans.plan_of(cur, tenant_id), "flows"):
+        return False
+    cur.execute("select c.last_inbound_at, k.opt_out, k.blocked from conversations c join contacts k on k.id = c.contact_id where c.id = %s", (conversation_id,))
+    row = cur.fetchone()
+    if row is None or row[1] or row[2] or row[0] is None or now - row[0] >= timedelta(hours=24):
+        return False
+    for flow in _published(cur, tenant_id):
+        trig = flow["trigger"] or {}
+        if trig.get("type") != "resolved" or (not by_person and trig.get("by", "person") != "any"):
+            continue
+        cancel_for_conversation(cur, conversation_id)
+        ctx = _context(cur, tenant_id, contact_id, {})
+        _start(cur, tenant_id, flow, conversation_id=conversation_id, contact_id=contact_id, ctx=ctx, now=now)
+        return True
+    return False
+
+
 def _graph_of(cur, run: dict) -> Optional[dict]:
     cur.execute("select graph from flow_versions where flow_id = %s and version = %s", (run["flow_id"], run["version"]))
     row = cur.fetchone()

@@ -110,6 +110,20 @@ def campaign_rows(cur, tenant_id, since=None, until=None, *, now: Optional[dt.da
     return out
 
 
+def csat(cur, tenant_id, since=None, until=None, *, now: Optional[dt.datetime] = None) -> dict:
+    """The satisfaction scores customers gave in the range (the "CSAT" attribute the survey flow writes): how many, the average, and how many of each 1-5.
+
+    One customer counts once, by their LATEST score (an attribute holds one value), and only a whole number from 1 to 5 counts."""
+    since, until = _span(since, until, now)
+    cur.execute("select (value #>> '{}')::int, count(*) from contact_attributes where tenant_id = %s and key = 'CSAT' and (value #>> '{}') ~ '^[1-5]$'"
+                " and updated_at >= %s and updated_at < %s group by 1", (tenant_id, since, until))
+    by = {int(k): int(n) for k, n in cur.fetchall()}
+    total = sum(by.values())
+    avg = round(sum(k * n for k, n in by.items()) / total, 2) if total else 0.0
+    return {"count": total, "average": avg, "by_score": {str(i): by.get(i, 0) for i in range(1, 6)},
+            "happy_pct": round(100.0 * (by.get(4, 0) + by.get(5, 0)) / total, 1) if total else 0.0}
+
+
 def dashboard(cur, tenant_id, since=None, until=None, *, now: Optional[dt.datetime] = None) -> dict:
     since, until = _span(since, until, now)
     o = overview(cur, tenant_id, since, until, now=now)
@@ -120,7 +134,7 @@ def dashboard(cur, tenant_id, since=None, until=None, *, now: Optional[dt.dateti
     open_chats = cur.fetchone()[0]
     camps = campaign_rows(cur, tenant_id, since, until, now=now, limit=8)
     return {"range": o["range"], "overview": o, "usage": {"totals": u["totals"], "by_category": u["by_category"], "days": u["days"], "is_estimate": True},
-            "agents": a["agents"], "optins": {"totals": c["totals"], "now": c["now"], "days": c["days"]}, "campaigns": camps, "open_chats": open_chats,
+            "agents": a["agents"], "optins": {"totals": c["totals"], "now": c["now"], "days": c["days"]}, "campaigns": camps, "open_chats": open_chats, "csat": csat(cur, tenant_id, since, until, now=now),
             "can_download": plans.has(plans.plan_of(cur, tenant_id), "reports_download")}
 
 

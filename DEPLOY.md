@@ -414,6 +414,50 @@ with the app closed (`prism_wa/email_out.py`, `email_in.py`, routes in `ops_emai
   - The QR is drawn by `segno` (requirements.txt, pure Python).
   - Plain UPI gives no payment confirmation, so the server never marks anything paid. A button or any message from that number
     stops the reminders.
+* **Instagram and Messenger in the Inbox, AI help, a survey, COD flows (27-Dec-2026, `social.py`, `social_events.py`, `inbox_ai.py`, migration 0034):**
+  - **Done in code, not yet proven live**, like the rest of this file's "Unproven" list. Tested against a fake Graph server only.
+  - Migration 0034 adds `social_accounts` and lets `contact_identities.kind` hold `instagram` and `messenger`. Run it before the new code. It is additive.
+  - **Meta app set-up (by hand, in the Meta dashboard):**
+    - Add the products Messenger and Instagram, and ask for Advanced Access to `pages_messaging`, `instagram_manage_messages`, `pages_manage_metadata`,
+      `pages_show_list`, `pages_read_engagement`, `instagram_basic`. Until Meta approves them, only people with a role on the app can message through it.
+    - Subscribe the **Page** object and the **Instagram** object to the same callback address as WhatsApp (`/webhook/wa`) and the same verify token. Subscribe
+      the fields `messages`, `messaging_postbacks` and `message_echoes`.
+    - Register the licence server's `https://<licence server>/v1/whatsapp/social/callback` as a valid OAuth redirect address (next to the ads one).
+    - `META_APP_ID` (or `WA_APP_ID`) and `META_APP_SECRET` are the same values as for the ads sign-in; no new setting.
+  - Flows, the AI agent, automatic messages and campaigns stay on WhatsApp; a person answers these chats, inside 24 hours of the customer's last message.
+  - **AI help in the Inbox** (`inbox/assist`: summarise, suggest, rewrite, translate) uses the same `WA_LLM_*` settings as the AI agent and needs the AI agent add-on. It
+    is recorded as `aux` model use (not a reply), capped at 1,500 calls a day per workspace (`inbox_ai.DAILY_CAP`).
+  - **Satisfaction survey:** a flow whose trigger is "a chat is resolved" (`{"type": "resolved", "by": "person" | "any"}`) starts after a person resolves a chat whose
+    24-hour window is open. The ready-made flow `csat_after_resolve` writes the contact attribute `CSAT` (1-5); Analytics averages it. While that flow waits for the
+    answer the chat stays closed. **COD flows** (`cod_confirm_order`, `cod_cancel_order`, `cod_to_prepaid`) start on the text of the buttons of the new template
+    `cod_confirm_request`; the cancel flow carries a sample store address that the owner must replace (`needs_edit`).
+* **WhatsApp calling (27-Dec-2026, `calls.py`, `ops_calls.py`, migration 0035):**
+  - **Done in code, not yet proven live.** Tested against a fake Graph server; the call page (the browser side, `addons/whatsapp/call_page.py`) was tried in a real browser with a
+    pretend microphone and a made-up WhatsApp, and the answer it makes is a valid WebRTC answer with its candidates inside. No call has gone through Meta.
+  - Migration 0035 adds `calls` and `call_permissions` (additive). The `calls` webhook field must be subscribed on the Meta app (the same callback address as WhatsApp).
+  - Meta's conditions (read 27-Dec-2026): a Cloud API number (not one also used in the WhatsApp Business app), a daily limit of at least 2,000 people, calling enabled on the
+    number (Settings, Calling does this through the Settings API), and business-initiated calls not from numbers in the US, Canada, Egypt, Vietnam or Nigeria. Calls to the business are
+    free; calls the business starts are billed by Meta. A customer must have said yes to the call-permission message, or rung the business in the last 72 hours.
+  - The sound goes between the person's browser and WhatsApp; this service only carries the session descriptions. The ring is noticed only while the WhatsApp screen is open in Prism.
+    The feature is on the Pro plan and above.
+  - AI voice agents: built as an opt-in add-on in a separate process (see the next entry); they need a server that can accept live audio (UDP), which Render cannot be.
+* **Human Agent, bots on Instagram and Messenger, comment to DM (28-Dec-2026, `social.py`, `social_events.py`, `social_comments.py`, migration 0036):**
+  - **Done in code, not yet proven live.** Fake Graph server only.
+  - **Human Agent.** A PERSON may reply to an Instagram or Messenger chat for 7 days after the customer's last message (24 hours for everyone else), sent with
+    `messaging_type: MESSAGE_TAG` and `tag: HUMAN_AGENT`. The feature needs Meta App Review and business verification; until it is approved Meta answers
+    "(#10) App doesn't have Human Agent Tag Access", which the app shows in words. **`META_HUMAN_AGENT=0` switches the 7 days off** (the app then says 24 hours); leave it on
+    after approval. Bots, flows, the AI agent and automatic replies are never sent with the tag (`social.deliver` refuses them after 24 hours).
+  - **Flows, the AI agent and the welcome / out-of-hours messages** now answer these chats. `send._enqueue` hands any contact with no WhatsApp address to `social.deliver`, which
+    turns text and the two interactive kinds (buttons, lists) into text with quick replies (up to 13, titles cut to 20 characters). Pictures, files, templates, locations, forms
+    and payments are refused in words (`not_on_channel`) and a flow that needs them stops cleanly. A tap on a quick reply or a button arrives as a `button_reply` with its payload.
+  - **Comment to DM.** Rules (`comment_rules`) and a log (`comment_log`). A comment arrives as an `instagram` webhook (field `comments` / `live_comments`) or a `page` webhook
+    (field `feed`, item comment, verb add); the matching rule sends ONE private reply (`POST /<PAGE_ID>/messages` with `recipient.comment_id`, within 7 days of the comment) and
+    optionally a public answer (`POST /<COMMENT_ID>/replies` on Instagram, `/<COMMENT_ID>/comments` on Facebook). Meta's echo of the private message puts it in the chat.
+    Comes with the Chatbot flows add-on.
+  - **Meta app set-up for this:** permissions `instagram_manage_comments` and `pages_manage_engagement` (added to the sign-in) on top of the messaging ones; subscribe the
+    Instagram object's `comments` / `live_comments` and the Page object's `feed` field; the Page is subscribed to `feed` and the Instagram account to
+    `comments,live_comments,mentions` when it is connected. **Check in the Meta dashboard that the Instagram account subscription took** (the account shows "Comments are not
+    switched on" when it did not). Private replies also need the Human Agent feature.
 
 ## 5b. Connect a number
 
@@ -425,6 +469,12 @@ customer; they connect their number on the hosted page.
 
 ## Done in code, not yet proven live
 
+* **AI voice agent (28-Dec-2026, `voice_agent.py`, `ops_voice.py`, `voice_worker.py`, `voice/`, migration 0037):** an opt-in add-on that answers WhatsApp calls with a talking AI.
+  - Migration 0037 adds `voice_agent_settings` and `calls.answered_by` / `calls.ai_seconds` (additive). The plan add-on is `voice_agent` (licence key `wa_voice_agent`); no tier includes it, because every minute costs real money. The price in `plans.ADDON_PRICES` is a placeholder: set it.
+  - The sound is carried by a SEPARATE process, `python -m prism_wa.voice_worker` (`Dockerfile.voice`, `requirements-voice.txt` = aiortc). It needs open UDP, a steady CPU and a public address, which Render's web and worker services do not give; run it on a small VPS or any host that allows UDP. It needs `DATABASE_URL`, `WA_TOKEN_KEYS`, `WA_LLM_API_KEY` (the same model the AI agent uses) and `WA_VOICE_SARVAM_KEY` (speech: Gujarati, Hindi, English). `WA_VOICE_MAX_CALLS` (default 5) bounds calls at once.
+  - If the voice process is not running, nothing changes for customers: calls keep ringing for a person. The settings screen reads the process's heartbeat (`voice_worker_heartbeat` in `wa_platform_config`) and says so.
+  - A call is answered when a workspace has bought the add-on, switched it on, has a published AI agent, and has minutes left; in "backup" mode a person gets `answer_after_s` seconds first. It never runs an action that changes something (an order, a booking).
+  - NOT YET RUN AGAINST A LIVE CALL. Tested: the media path over a real WebRTC connection between two aiortc peers, the database side on Postgres, the speech services and Meta against fakes. First real test: a call from a phone to a Cloud API number with calling enabled, on a workspace with the add-on on. Watch for: whether WhatsApp's session description is accepted by aiortc (ICE role / DTLS setup), and the delay between the caller's sentence and the reply.
 * **Embedded Signup v4's exact browser message and `config_id`.** The page and
   server flow follow the spec; the shape of the message Meta posts to the page
   and the configuration you must create in the dashboard are unchecked.

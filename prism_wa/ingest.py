@@ -137,6 +137,9 @@ def on_message(cur, tenant_id, event: dict) -> None:
     if clid:                                                               # the ad click behind this person: the Conversions API credits it
         cur.execute("update contacts set ctwa_clid = coalesce(ctwa_clid, %s) where id = %s", (str(clid)[:200], contact_id))
     inbox.on_customer_message(cur, tenant_id, conversation_id, when)       # a closed chat reopens
+    sent = (event["raw"].get("message") or {}) if isinstance(event["raw"], dict) else {}
+    if (sent.get("interactive") or {}).get("type") == "call_permission_reply":                 # the customer answered "May we call you?"
+        _safely(cur, "call_permission", lambda: _calls.on_permission_reply(cur, tenant_id, conversation_id, sent, when))
     if msg_type == "flow_reply":                                           # a form was filled in: keep the answers, update the contact
         _safely(cur, "form", lambda: forms.on_reply(cur, tenant_id, contact_id=contact_id, conversation_id=conversation_id, event_raw=event["raw"], wamid=wamid or ""))
     if msg_type == "order":                                                # a cart from the catalogue becomes a draft order
@@ -268,3 +271,12 @@ JOB_HANDLERS[_pack.KIND] = _pack.handle_job                     # 29-Nov-2026: a
 from prism_wa import templates as _templates                    # noqa: E402  (after the registry it extends)
 EVENT_HANDLERS.update(_templates.EVENT_HANDLERS)
 EVENT_HANDLERS.update(coexistence.EVENT_HANDLERS)
+
+from prism_wa import social_events as _social_events           # noqa: E402  (Instagram and Messenger messages, 27-Dec-2026)
+EVENT_HANDLERS.update(_social_events.EVENT_HANDLERS)
+from prism_wa import social_comments as _social_comments      # noqa: E402  (comment to DM)
+EVENT_HANDLERS[_social_comments.KIND] = _social_comments.on_comment
+
+from prism_wa import calls as _calls                            # noqa: E402  (WhatsApp calling, 27-Dec-2026)
+EVENT_HANDLERS["call"] = _calls.on_call_event
+JOB_HANDLERS["call_transcript"] = _calls.handle_transcript_job

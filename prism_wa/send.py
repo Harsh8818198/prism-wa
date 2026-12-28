@@ -121,6 +121,11 @@ def _enqueue(cur, tenant_id, *, contact_id, kind, payload, idem_key, preview, fr
     if existing:
         return existing[0]                                   # the same request again: nothing new
 
+    from prism_wa import social                                  # a contact reached on Instagram or Messenger (no phone number) is sent to through the Page
+    on_social = social.conversation_of(cur, tenant_id, contact_id)
+    if on_social is not None:
+        return social.deliver(cur, tenant_id, on_social, kind=kind, payload=payload, idem_key=idem_key, preview=preview, sender=sender, now=now)
+
     contact = _recipient(cur, tenant_id, contact_id)
     cur.execute("select id, last_inbound_at, number_id from conversations"
                 " where tenant_id = %s and contact_id = %s and channel = 'whatsapp'", (tenant_id, contact_id))

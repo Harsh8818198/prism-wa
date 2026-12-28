@@ -396,10 +396,20 @@ def resolve(cur, tenant_id, conversation_id, agent_id=None, *, now: Optional[dat
     cur.execute("update conversations set status = 'closed', resolved_at = %s, bot_paused = false where id = %s",
                 (now, conversation_id))
     _event(cur, tenant_id, conversation_id, "resolved", agent_id, {"auto": True} if auto else None, now)
+    from prism_wa import flow_engine                                  # a "chat resolved" flow (the satisfaction survey) may start; imported here because flow_engine imports this module
+    flow_engine.on_resolved(cur, tenant_id, conversation_id=conversation_id, contact_id=conv["contact_id"], by_person=not auto, now=now)
 
 
 def on_customer_message(cur, tenant_id, conversation_id, now) -> None:
-    """A message arrived: a closed chat reopens as active, with nobody assigned (the bot resumes)."""
+    """A message arrived: a closed chat reopens as active, with nobody assigned (the bot resumes).
+
+    One exception: while a survey flow (trigger "resolved") is waiting for the customer's answer, that answer does not reopen the chat. The team
+    closed it and asked how it went; a "5" is not a new question. A survey answer that is a real message ("my pen still leaks") comes back when
+    the flow hands it to a person."""
+    cur.execute("select 1 from flow_runs r join flows f on f.id = r.flow_id where r.conversation_id = %s and r.state in ('running', 'waiting')"
+                " and f.trigger->>'type' = 'resolved'", (conversation_id,))
+    if cur.fetchone():
+        return
     cur.execute("update conversations set status = 'active', assignee_id = null, bot_paused = false, resolved_at = null, ai_replies = 0"
                 " where id = %s and status = 'closed' returning id", (conversation_id,))
     if cur.fetchone():

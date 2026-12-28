@@ -26,9 +26,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from prism_wa import (ads, ai_agent, audit, coexistence, commerce, form_endpoint, forms, ops_commerce, ops_forms, ops_partner, partner, razorpay, sso, api_campaigns, autos, api_keys, campaign_book, campaigns, chat_send, consent, contact_book, contacts, flow_engine, flow_library, flows, inbox,
-                      integrations, media, number_info, ops_book, ops_ads, ops_ai, ops_autos, ops_campaigns, ops_chat, ops_flows, ops_media, ops_templates, ops_usage, plans, schedules, segments, send, template_library, template_ai, templates, usage, webhooks_out)
+                      integrations, media, number_info, ops_book, ops_ads, ops_ai, ops_autos, ops_campaigns, ops_chat, ops_social, ops_calls, ops_voice, ops_flows, ops_media, ops_templates, ops_usage, plans, schedules, segments, send, template_library, template_ai, templates, usage, webhooks_out)
 from prism_wa.graph import Graph, GraphError
-from prism_wa import capi
+from prism_wa import calls, capi, social, social_comments, voice_agent
 from prism_wa import email_out, ops_email
 from prism_wa import admin_activity
 from prism_wa.ops_common import refuse
@@ -721,6 +721,9 @@ def ai_test(cur, t, d):
 
 CURSOR_OPS.update(ops_book.OPS)
 CURSOR_OPS.update(ops_chat.OPS)
+CURSOR_OPS.update(ops_social.OPS)
+CURSOR_OPS.update(ops_calls.OPS)
+CURSOR_OPS.update(ops_voice.OPS)
 CURSOR_OPS.update(ops_campaigns.OPS)
 CURSOR_OPS.update(ops_media.OPS)                   # (after the older canned routes: these replace them)
 CURSOR_OPS.update(ops_templates.OPS)              # (after the older library route: this one adds the industries)
@@ -771,6 +774,16 @@ def _answer_for(exc: Exception):
         return (404 if exc.reason.startswith("unknown_") else 409 if exc.reason in ("tag_exists", "email_taken") else 400),             {"error": exc.reason, "message": str(exc)}
     if isinstance(exc, ai_agent.AIError):
         return 409, {"error": exc.reason, "message": str(exc)}
+    if isinstance(exc, calls.CallError):
+        return (404 if exc.reason.startswith("unknown_") else 409 if exc.reason in ("not_ringing", "busy", "no_permission", "window_closed", "not_set_up", "no_number", "which_number") else 400), \
+            {"error": exc.reason, "message": str(exc)}
+    if isinstance(exc, voice_agent.VoiceError):
+        return (404 if exc.reason.startswith("unknown_") else 409 if exc.reason in ("no_agent",) else 400), {"error": exc.reason, "message": str(exc)}
+    if isinstance(exc, social_comments.CommentError):
+        return (404 if exc.reason.startswith("unknown_") else 400), {"error": exc.reason, "message": str(exc)}
+    if isinstance(exc, social.SocialError):
+        return (404 if exc.reason.startswith("unknown_") else 409 if exc.reason in ("window_closed", "not_connected", "token_expired", "taken", "not_set_up") else 400), \
+            {"error": exc.reason, "message": str(exc)}
     if isinstance(exc, LLMError):
         return 502, {"error": "ai_failed", "message": str(exc)}
     if isinstance(exc, GraphError):
