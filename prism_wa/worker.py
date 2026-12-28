@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
-from prism_wa import ai_agent, audit, autos, capi, email_in, email_out, embeddings, health, inbox, ingest, jobs, ladder_wa, llm, media, media_store, payments, schedules, send, sso, template_pack, webhooks_out
+from prism_wa import ai_agent, audit, autos, capi, cod, email_in, email_out, embeddings, health, inbox, ingest, jobs, ladder_wa, llm, media, media_store, payments, schedules, send, sso, template_pack, webhooks_out
 from prism_wa.graph import Graph
 from prism_wa.vault import Vault
 
@@ -70,6 +70,16 @@ def cycle(connect: Callable, *, graph: Graph, vault: Vault, limiter: Optional[se
     except Exception:                                       # noqa: BLE001  (never let this stop sending)
         conn.rollback()
         log.exception("could not run the automatic messages")
+    finally:
+        conn.close()
+    conn = connect()
+    try:                                                    # COD orders nobody confirmed: cancelled by silence
+        with conn.cursor() as cur:
+            out.scheduled += cod.run_due(cur, now=now)
+        conn.commit()
+    except Exception:                                       # noqa: BLE001  (never let this stop sending)
+        conn.rollback()
+        log.exception("could not run the COD auto-cancel")
     finally:
         conn.close()
     conn = connect()

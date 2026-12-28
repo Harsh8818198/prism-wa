@@ -33,8 +33,9 @@ log = logging.getLogger("prism_wa.social")
 KINDS = ("instagram", "messenger")
 LABEL = {"messenger": "Messenger", "instagram": "Instagram"}
 SCOPES = ("pages_show_list", "pages_messaging", "pages_manage_metadata", "pages_read_engagement", "pages_manage_engagement", "instagram_basic",
-          "instagram_manage_messages", "instagram_manage_comments", "business_management")
+          "instagram_manage_messages", "instagram_manage_comments", "business_management", "leads_retrieval")
 SUBSCRIBE = "messages,messaging_postbacks,message_echoes,feed"                  # feed: comments on the Page's posts (comment to DM)
+SUBSCRIBE_LEADS = SUBSCRIBE + ",leadgen"                                      # lead-form submissions (lead ads): tried after the main subscribe, and never fatal
 SUBSCRIBE_IG = "comments,live_comments,mentions"                                # comments on the Instagram account's posts, reels and lives
 WINDOW = timedelta(hours=24)
 HUMAN_WINDOW = timedelta(days=7)          # Meta's Human Agent tag: a PERSON may reply for 7 days after the customer's last message (never a bot)
@@ -174,6 +175,10 @@ def choose(cur, tenant_id, *, state: str, page_id: str, messenger: bool = True, 
         graph._call("POST", "%s/subscribed_apps" % page["page_id"], token=token, body={"subscribed_fields": SUBSCRIBE})
     except GraphError as exc:
         raise SocialError("subscribe_failed", "Meta would not let this app receive that Page's messages: %s" % (exc.details or exc.message)) from exc
+    try:                                                                     # a subscribe REPLACES the list, so lead forms are asked for with the whole list
+        graph._call("POST", "%s/subscribed_apps" % page["page_id"], token=token, body={"subscribed_fields": SUBSCRIBE_LEADS})
+    except GraphError:
+        pass                                                                 # the app is not approved for lead retrieval yet: messages and comments still work
     comments_on = True
     if instagram and page.get("instagram"):
         try:

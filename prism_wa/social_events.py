@@ -50,6 +50,10 @@ def normalise(payload: Any) -> list:
             ev = social_comments.parse_change(_str(payload.get("object")), account, change, entry.get("time"))
             if ev is not None:
                 events.append(ev)
+            from prism_wa import lead_ads                                              # a lead form filled in is a change too
+            lead = lead_ads.parse_change(_str(payload.get("object")), account, change, entry.get("time"))
+            if lead is not None:
+                events.append(lead)
         for item in _list(entry.get("messaging")):
             item = _dict(item)
             message = _dict(item.get("message"))

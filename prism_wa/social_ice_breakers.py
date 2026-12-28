@@ -107,6 +107,9 @@ def clear(cur, tenant_id, account_id) -> dict:
 
 def answer_for(cur, tenant_id, channel: str, account_external_id: str, payload: str) -> Optional[str]:
     """The ready answer for a tapped ice breaker, or None (no such question, or no answer was written for it)."""
+    if (payload or "").startswith("pm:"):                                           # a tap on the persistent menu has its own ready answers
+        from prism_wa import social_menu
+        return social_menu.answer_for(cur, tenant_id, channel, account_external_id, payload)
     if not (payload or "").startswith(PREFIX):
         return None
     cur.execute("select ice_breakers from social_accounts where tenant_id = %s and kind = %s and external_id = %s", (tenant_id, channel, account_external_id))

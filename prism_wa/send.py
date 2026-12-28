@@ -166,7 +166,11 @@ def _enqueue(cur, tenant_id, *, contact_id, kind, payload, idem_key, preview, fr
         " campaign_id, run_at) values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
         (tenant_id, number, contact["digits"] or None, None if contact["digits"] else contact["bsuid"],
          kind, Json(payload), idem_key, message_id, campaign_id, run_at or now))
-    return cur.fetchone()[0]
+    queued = cur.fetchone()[0]
+    if kind == "template":                                   # a COD confirmation starts a clock: no reply in N hours cancels the order (cod.py)
+        from prism_wa import cod
+        cod.on_template_sent(cur, tenant_id, contact_id, payload, now)
+    return queued
 
 
 def enqueue_text(cur, tenant_id, *, contact_id, text: str, idem_key: str, number_id=None,

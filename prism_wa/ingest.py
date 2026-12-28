@@ -276,6 +276,8 @@ from prism_wa import social_events as _social_events           # noqa: E402  (In
 EVENT_HANDLERS.update(_social_events.EVENT_HANDLERS)
 from prism_wa import social_comments as _social_comments      # noqa: E402  (comment to DM)
 EVENT_HANDLERS[_social_comments.KIND] = _social_comments.on_comment
+from prism_wa import lead_ads as _lead_ads      # noqa: E402  (lead ads)
+EVENT_HANDLERS[_lead_ads.KIND] = _lead_ads.on_lead
 
 from prism_wa import calls as _calls                            # noqa: E402  (WhatsApp calling, 27-Dec-2026)
 EVENT_HANDLERS["call"] = _calls.on_call_event
