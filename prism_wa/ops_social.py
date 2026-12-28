@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import os
 
-from prism_wa import social
+from prism_wa import social, social_comments
 from prism_wa.ops_common import jsonable, managers_only, need
 
 
@@ -15,7 +15,8 @@ def _app_id() -> str:
 
 
 def status(cur, t, d):
-    return {"accounts": jsonable(social.accounts(cur, t)), "configured": social.GRAPH is not None and social.VAULT is not None, "app_ready": bool(_app_id())}
+    return {"accounts": jsonable(social.accounts(cur, t)), "configured": social.GRAPH is not None and social.VAULT is not None, "app_ready": bool(_app_id()),
+            "human_agent": social.human_agent_enabled()}
 
 
 def connect_start(cur, t, d):
@@ -48,5 +49,42 @@ def disconnect(cur, t, d):
     return {}
 
 
-OPS = {"/internal/social/status": status, "/internal/social/connect_start": connect_start, "/internal/social/connect_finish": connect_finish,
+def comment_rules_list(cur, t, d):
+    return {"rules": jsonable(social_comments.list_rules(cur, t))}
+
+
+def comment_rules_save(cur, t, d):
+    need(d, "rule")
+    managers_only(cur, t, d, "set up comment replies")
+    return {"rule": jsonable(social_comments.save_rule(cur, t, d["rule"], d.get("rule_id") or None))}
+
+
+def comment_rules_delete(cur, t, d):
+    need(d, "rule_id")
+    managers_only(cur, t, d, "delete comment rules")
+    social_comments.delete_rule(cur, t, d["rule_id"])
+    return {}
+
+
+def comment_rules_set_enabled(cur, t, d):
+    need(d, "rule_id")
+    managers_only(cur, t, d, "switch comment rules on or off")
+    social_comments.set_enabled(cur, t, d["rule_id"], d.get("enabled") is True)
+    return {}
+
+
+def comment_rules_test(cur, t, d):
+    """Would this rule answer this comment? (The rule is checked first, so a typo is told in words.)"""
+    need(d, "rule", "text")
+    rule = social_comments.check_rule(d["rule"])
+    return {"matches": social_comments.matches(rule, str(d["text"]))}
+
+
+def comment_log(cur, t, d):
+    return {"log": jsonable(social_comments.log_rows(cur, t, int(d.get("limit") or 50)))}
+
+
+OPS = {"/internal/social/comments/rules": comment_rules_list, "/internal/social/comments/save": comment_rules_save, "/internal/social/comments/delete": comment_rules_delete,
+       "/internal/social/comments/set_enabled": comment_rules_set_enabled, "/internal/social/comments/test": comment_rules_test, "/internal/social/comments/log": comment_log,
+       "/internal/social/status": status, "/internal/social/connect_start": connect_start, "/internal/social/connect_finish": connect_finish,
        "/internal/social/connect_status": connect_status, "/internal/social/connect_choose": connect_choose, "/internal/social/disconnect": disconnect}

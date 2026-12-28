@@ -441,6 +441,23 @@ with the app closed (`prism_wa/email_out.py`, `email_in.py`, routes in `ops_emai
   - The sound goes between the person's browser and WhatsApp; this service only carries the session descriptions. The ring is noticed only while the WhatsApp screen is open in Prism.
     The feature is on the Pro plan and above.
   - Not built: AI voice agents. They need a server that can accept live audio (UDP), which Render cannot be, plus speech-to-text and text-to-speech providers.
+* **Human Agent, bots on Instagram and Messenger, comment to DM (28-Dec-2026, `social.py`, `social_events.py`, `social_comments.py`, migration 0036):**
+  - **Done in code, not yet proven live.** Fake Graph server only.
+  - **Human Agent.** A PERSON may reply to an Instagram or Messenger chat for 7 days after the customer's last message (24 hours for everyone else), sent with
+    `messaging_type: MESSAGE_TAG` and `tag: HUMAN_AGENT`. The feature needs Meta App Review and business verification; until it is approved Meta answers
+    "(#10) App doesn't have Human Agent Tag Access", which the app shows in words. **`META_HUMAN_AGENT=0` switches the 7 days off** (the app then says 24 hours); leave it on
+    after approval. Bots, flows, the AI agent and automatic replies are never sent with the tag (`social.deliver` refuses them after 24 hours).
+  - **Flows, the AI agent and the welcome / out-of-hours messages** now answer these chats. `send._enqueue` hands any contact with no WhatsApp address to `social.deliver`, which
+    turns text and the two interactive kinds (buttons, lists) into text with quick replies (up to 13, titles cut to 20 characters). Pictures, files, templates, locations, forms
+    and payments are refused in words (`not_on_channel`) and a flow that needs them stops cleanly. A tap on a quick reply or a button arrives as a `button_reply` with its payload.
+  - **Comment to DM.** Rules (`comment_rules`) and a log (`comment_log`). A comment arrives as an `instagram` webhook (field `comments` / `live_comments`) or a `page` webhook
+    (field `feed`, item comment, verb add); the matching rule sends ONE private reply (`POST /<PAGE_ID>/messages` with `recipient.comment_id`, within 7 days of the comment) and
+    optionally a public answer (`POST /<COMMENT_ID>/replies` on Instagram, `/<COMMENT_ID>/comments` on Facebook). Meta's echo of the private message puts it in the chat.
+    Comes with the Chatbot flows add-on.
+  - **Meta app set-up for this:** permissions `instagram_manage_comments` and `pages_manage_engagement` (added to the sign-in) on top of the messaging ones; subscribe the
+    Instagram object's `comments` / `live_comments` and the Page object's `feed` field; the Page is subscribed to `feed` and the Instagram account to
+    `comments,live_comments,mentions` when it is connected. **Check in the Meta dashboard that the Instagram account subscription took** (the account shows "Comments are not
+    switched on" when it did not). Private replies also need the Human Agent feature.
 
 ## 5b. Connect a number
 

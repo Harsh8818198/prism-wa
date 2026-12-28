@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import secrets
 from datetime import timedelta
@@ -31,10 +32,12 @@ log = logging.getLogger("prism_wa.social")
 
 KINDS = ("instagram", "messenger")
 LABEL = {"messenger": "Messenger", "instagram": "Instagram"}
-SCOPES = ("pages_show_list", "pages_messaging", "pages_manage_metadata", "pages_read_engagement", "instagram_basic", "instagram_manage_messages",
-          "business_management")
-SUBSCRIBE = "messages,messaging_postbacks,message_echoes"
+SCOPES = ("pages_show_list", "pages_messaging", "pages_manage_metadata", "pages_read_engagement", "pages_manage_engagement", "instagram_basic",
+          "instagram_manage_messages", "instagram_manage_comments", "business_management")
+SUBSCRIBE = "messages,messaging_postbacks,message_echoes,feed"                  # feed: comments on the Page's posts (comment to DM)
+SUBSCRIBE_IG = "comments,live_comments,mentions"                                # comments on the Instagram account's posts, reels and lives
 WINDOW = timedelta(hours=24)
+HUMAN_WINDOW = timedelta(days=7)          # Meta's Human Agent tag: a PERSON may reply for 7 days after the customer's last message (never a bot)
 LIFE = ads_connect.LIFE
 
 GRAPH: Optional[Graph] = None
@@ -171,6 +174,12 @@ def choose(cur, tenant_id, *, state: str, page_id: str, messenger: bool = True, 
         graph._call("POST", "%s/subscribed_apps" % page["page_id"], token=token, body={"subscribed_fields": SUBSCRIBE})
     except GraphError as exc:
         raise SocialError("subscribe_failed", "Meta would not let this app receive that Page's messages: %s" % (exc.details or exc.message)) from exc
+    comments_on = True
+    if instagram and page.get("instagram"):
+        try:
+            graph._call("POST", "%s/subscribed_apps" % page["instagram"]["id"], token=token, body={"subscribed_fields": SUBSCRIBE_IG})
+        except GraphError:
+            comments_on = False                                               # messages still work; comment automation for this account will say it is not switched on
     wanted = []
     if messenger:
         wanted.append(("messenger", page["page_id"], page["name"], ""))
@@ -182,12 +191,160 @@ def choose(cur, tenant_id, *, state: str, page_id: str, messenger: bool = True, 
         owner = cur.fetchone()
         if owner and str(owner[0]) != str(tenant_id):
             raise SocialError("taken", "that %s account is already connected to another Prism workspace" % LABEL[kind])
-        cur.execute("insert into social_accounts (tenant_id, kind, external_id, page_id, name, username, token_enc, token_ver)"
-                    " values (%s, %s, %s, %s, %s, %s, %s, %s) on conflict (kind, external_id) do update set"
+        note = None if (comments_on or kind != "instagram") else "Comments are not switched on for this account yet"
+        cur.execute("insert into social_accounts (tenant_id, kind, external_id, page_id, name, username, token_enc, token_ver, last_error)"
+                    " values (%s, %s, %s, %s, %s, %s, %s, %s, %s) on conflict (kind, external_id) do update set"
                     " page_id = excluded.page_id, name = excluded.name, username = excluded.username, token_enc = excluded.token_enc,"
-                    " token_ver = excluded.token_ver, status = 'active', last_error = null", (tenant_id, kind, external_id, page["page_id"], name, username, blob, ver))
+                    " token_ver = excluded.token_ver, status = 'active', last_error = excluded.last_error",
+                    (tenant_id, kind, external_id, page["page_id"], name, username, blob, ver, note))
     cur.execute("update ad_connect_states set status = 'done', token_enc = null where state = %s", (state,))
     return accounts(cur, tenant_id)
+
+
+# ── who may reply, and how (the 24 hours, and a person's 7 days) ─────────────────
+
+def human_agent_enabled() -> bool:
+    """Is Meta's Human Agent feature approved for the app? It needs App Review and business verification, so it is a switch (META_HUMAN_AGENT=0 turns the 7 days off)."""
+    return os.environ.get("META_HUMAN_AGENT", "1").strip().lower() not in ("0", "no", "false", "off")
+
+
+def reply_mode(last_inbound, now=None) -> str:
+    """-> "standard" (inside 24 hours: anyone may reply), "human_agent" (inside 7 days: a person only, sent with the Human Agent tag) or "closed"."""
+    if last_inbound is None:
+        return "closed"
+    age = (now or utcnow()) - last_inbound
+    if age < WINDOW:
+        return "standard"
+    if age < HUMAN_WINDOW and human_agent_enabled():
+        return "human_agent"
+    return "closed"
+
+
+def conversation_of(cur, tenant_id, contact_id) -> Optional[dict]:
+    """The Instagram or Messenger chat of a contact that has no WhatsApp address, else None. send.py asks this first, so every sender (a flow, the AI agent, an
+    automatic reply) works on these chats without knowing about them."""
+    cur.execute("select v.id, v.channel, v.last_inbound_at, v.external_thread_id from conversations v join contacts c on c.id = v.contact_id"
+                " where v.tenant_id = %s and v.contact_id = %s and v.channel in ('instagram', 'messenger') and c.phone is null and c.bsuid is null"
+                " order by v.last_active_at desc nulls last limit 1", (tenant_id, contact_id))
+    row = cur.fetchone()
+    return dict(zip(("id", "channel", "last_inbound_at", "account"), row)) if row else None
+
+
+def to_social_message(kind: str, payload: dict) -> tuple:
+    """A WhatsApp-shaped message (what flows and the AI agent build) -> (Messenger / Instagram message, preview). Text and the two interactive kinds
+    (buttons, a list) travel as text with quick replies; anything else is refused in words."""
+    from prism_wa import send
+    if kind == "text":
+        body = ((payload.get("text") or {}).get("body") or "").strip()
+        if not body:
+            raise send.SendRefused("empty", "there is nothing to send")
+        return {"text": body[:1000]}, body
+    if kind == "interactive":
+        inter = payload.get("interactive") or {}
+        text = ((inter.get("body") or {}).get("text") or "").strip()
+        if inter.get("type") == "button":
+            options = [((b.get("reply") or {}).get("id"), (b.get("reply") or {}).get("title")) for b in (inter.get("action") or {}).get("buttons") or []]
+        elif inter.get("type") == "list":
+            options = [(r.get("id"), r.get("title")) for sec in (inter.get("action") or {}).get("sections") or [] for r in sec.get("rows") or []]
+        else:
+            raise send.SendRefused("not_on_channel", "that kind of message is only available on WhatsApp")
+        quick = [{"content_type": "text", "title": str(t)[:20], "payload": str(i)[:900]} for i, t in options if i and t][:13]
+        if not (text and quick):
+            raise send.SendRefused("empty", "there is nothing to send")
+        return {"text": text[:1000], "quick_replies": quick}, text
+    raise send.SendRefused("not_on_channel", "pictures, files, templates, locations and forms are only available on WhatsApp")
+
+
+def _post(cur, tenant_id, conversation: dict, message: dict, mode: str) -> Optional[str]:
+    """Hand one message to Meta through the Page. -> Meta's message id. Raises SocialError in words."""
+    graph, vault = _need_tools()
+    channel = conversation["channel"]
+    cur.execute("select value from contact_identities ci join conversations v on v.contact_id = ci.contact_id where v.id = %s and ci.tenant_id = %s and ci.kind = %s",
+                (conversation["id"], tenant_id, channel))
+    ident = cur.fetchone()
+    acct = _account_for(cur, tenant_id, channel, conversation.get("account"))
+    if ident is None or acct is None:
+        raise SocialError("not_connected", "this %s account is not connected any more. Connect it again in Settings, Channels." % LABEL[channel])
+    token = vault.decrypt(bytes(acct["token_enc"]), context="social:%s:%s" % (channel, acct["external_id"]))
+    body = {"recipient": {"id": ident[0]}, "messaging_type": "RESPONSE", "message": message}
+    if mode == "human_agent":
+        body.update({"messaging_type": "MESSAGE_TAG", "tag": "HUMAN_AGENT"})
+    try:
+        sent = graph._call("POST", "%s/messages" % acct["page_id"], token=token, body=body)
+    except GraphError as exc:
+        said = ((exc.details or "") + " " + (exc.message or "")).lower()
+        if exc.code == 190:                                                   # the token was revoked or expired
+            cur.execute("update social_accounts set status = 'needs_attention', last_error = %s where id = %s", ("Meta says the sign-in has expired", acct["id"]))
+            raise SocialError("token_expired", "Meta says this account's sign-in has expired. Connect it again in Settings, Channels.") from exc
+        if "human agent" in said:                                             # (#10) App doesn't have Human Agent Tag Access
+            raise SocialError("human_agent_not_approved", "Meta has not approved the Human Agent feature for Prism's app yet, so replies are limited to 24 hours.") from exc
+        if exc.code == 10 or exc.subcode in (2018278, 2534022):
+            raise SocialError("window_closed", "%s only lets you reply within the customer's allowed window." % LABEL[channel]) from exc
+        raise SocialError("meta_refused", "%s refused the message: %s" % (LABEL[channel], exc.details or exc.message)) from exc
+    return str(sent.get("message_id") or "") or None
+
+
+def deliver(cur, tenant_id, conversation: dict, *, kind: str, payload: dict, idem_key: str, preview: str, sender: str, now=None):
+    """The send engine's answer for a contact on Instagram or Messenger (see send._enqueue): flows, the AI agent and automatic replies come here. A BOT may reply only
+    inside 24 hours; a PERSON (sender "agent") may also use the Human Agent tag for 7 days. -> the id of the message recorded in the chat."""
+    from prism_wa import send
+    now = now or utcnow()
+    cur.execute("select id from messages where tenant_id = %s and conversation_id = %s and message_hash = %s", (tenant_id, conversation["id"], idem_key))
+    again = cur.fetchone()
+    if again:
+        return again[0]
+    message, shown = to_social_message(kind, payload)
+    mode = reply_mode(conversation["last_inbound_at"], now)
+    if mode == "closed" or (mode == "human_agent" and sender != "agent"):
+        raise send.SendRefused("window_closed", "the reply window is closed" if mode == "closed" else "after 24 hours only a person may reply on %s" % LABEL[conversation["channel"]])
+    try:
+        mid = _post(cur, tenant_id, conversation, message, mode)
+    except SocialError as exc:
+        raise send.SendRefused(exc.reason, str(exc)) from exc
+    cur.execute("insert into messages (tenant_id, conversation_id, direction, sender, text, channel, wamid, msg_type, status, message_hash, created_at)"
+                " values (%s, %s, 'out', %s, %s, %s, %s, %s, 'sent', %s, %s) on conflict (tenant_id, wamid) where wamid is not null do nothing returning id",
+                (tenant_id, conversation["id"], sender, shown, conversation["channel"], mid, "interactive" if "quick_replies" in message else "text", idem_key, now))
+    row = cur.fetchone()
+    cur.execute("update conversations set last_active_at = %s, message_count = message_count + 1 where id = %s", (now, conversation["id"]))
+    return row[0] if row else None
+
+
+# ── answering a comment (social_comments.py) ─────────────────────────────────
+
+def _page_token(acct: dict, channel: str) -> str:
+    _graph, vault = _need_tools()
+    return vault.decrypt(bytes(acct["token_enc"]), context="social:%s:%s" % (channel, acct["external_id"]))
+
+
+def private_reply(cur, tenant_id, channel: str, acct: dict, comment_id: str, text: str) -> Optional[str]:
+    """ONE private message to the person who wrote a comment (Meta's "private reply": within 7 days of the comment, one per comment). -> Meta's message id."""
+    graph, _vault = _need_tools()
+    token = _page_token(acct, channel)
+    try:
+        sent = graph._call("POST", "%s/messages" % acct["page_id"], token=token, body={"recipient": {"comment_id": comment_id}, "message": {"text": text[:1000]}})
+    except GraphError as exc:
+        if exc.code == 190:
+            cur.execute("update social_accounts set status = 'needs_attention', last_error = %s where id = %s", ("Meta says the sign-in has expired", acct["id"]))
+            raise SocialError("token_expired", "the sign-in has expired: connect the account again") from exc
+        said = ((exc.details or "") + " " + (exc.message or "")).lower()
+        if "human agent" in said:
+            raise SocialError("human_agent_not_approved", "Meta has not approved the Human Agent feature for Prism's app yet, which private replies need") from exc
+        raise SocialError("meta_refused", exc.details or exc.message) from exc
+    return str(sent.get("message_id") or "") or None
+
+
+def public_reply(cur, tenant_id, acct: dict, channel: str, comment_id: str, text: str) -> None:
+    """An answer under the comment, for everyone to see. Instagram: /<comment>/replies. Facebook: /<comment>/comments."""
+    graph, _vault = _need_tools()
+    token = _page_token(acct, channel)
+    path = "%s/%s" % (comment_id, "replies" if channel == "instagram" else "comments")
+    try:
+        graph._call("POST", path, token=token, body={"message": text[:300]})
+    except GraphError as exc:
+        if exc.code == 190:
+            cur.execute("update social_accounts set status = 'needs_attention', last_error = %s where id = %s", ("Meta says the sign-in has expired", acct["id"]))
+            raise SocialError("token_expired", "the sign-in has expired: connect the account again") from exc
+        raise SocialError("meta_refused", exc.details or exc.message) from exc
 
 
 # ── names ───────────────────────────────────────────────────────────────────
@@ -217,15 +374,15 @@ def name_the_contact(cur, tenant_id, contact_id, channel: str, account_external_
 # ── sending ─────────────────────────────────────────────────────────────────
 
 def send_text(cur, tenant_id, agent: dict, conversation_id, text: str, *, client_ref: str = "") -> dict:
-    """A reply typed by a person into an Instagram or Messenger chat. Same answer shape as a WhatsApp reply: {"queued": ..., "message_id": ...}."""
-    graph, vault = _need_tools()
+    """A reply typed by a person into an Instagram or Messenger chat. Same answer shape as a WhatsApp reply. Inside 24 hours it is an ordinary reply; from 24 hours to
+    7 days it goes out with Meta's Human Agent tag (a person answering by hand, never a bot)."""
+    _need_tools()
     text = (text or "").strip()
     if not text:
         raise SocialError("empty", "type a message first")
     if len(text) > 1000:
         raise SocialError("too_long", "Instagram and Messenger take up to 1000 characters in one message")
-    cur.execute("select v.contact_id, v.channel, v.last_inbound_at, v.external_thread_id from conversations v where v.id = %s and v.tenant_id = %s",
-                (conversation_id, tenant_id))
+    cur.execute("select v.contact_id, v.channel, v.last_inbound_at, v.external_thread_id from conversations v where v.id = %s and v.tenant_id = %s", (conversation_id, tenant_id))
     row = cur.fetchone()
     if row is None:
         raise SocialError("unknown_conversation", "that chat is not in this workspace")
@@ -239,30 +396,15 @@ def send_text(cur, tenant_id, agent: dict, conversation_id, text: str, *, client
         again = cur.fetchone()
         if again:
             return {"queued": False, "sent": True, "message_id": str(again[0])}
-    if last_in is None or now - last_in >= WINDOW:
-        raise SocialError("window_closed", "%s only lets you reply within 24 hours of the customer's last message. This chat's 24 hours are over; "
-                                           "when they write again you can reply." % LABEL[channel])
-    cur.execute("select value from contact_identities where tenant_id = %s and contact_id = %s and kind = %s", (tenant_id, contact_id, channel))
-    ident = cur.fetchone()
-    acct = _account_for(cur, tenant_id, channel, account_ext)
-    if ident is None or acct is None:
-        raise SocialError("not_connected", "this %s account is not connected any more. Connect it again in Settings, Channels." % LABEL[channel])
-    token = vault.decrypt(bytes(acct["token_enc"]), context="social:%s:%s" % (channel, acct["external_id"]))
-    try:
-        sent = graph._call("POST", "%s/messages" % acct["page_id"], token=token,
-                           body={"recipient": {"id": ident[0]}, "messaging_type": "RESPONSE", "message": {"text": text}})
-    except GraphError as exc:
-        if exc.code == 190:                                                   # the token was revoked or expired
-            cur.execute("update social_accounts set status = 'needs_attention', last_error = %s where id = %s", ("Meta says the sign-in has expired", acct["id"]))
-            raise SocialError("token_expired", "Meta says this account's sign-in has expired. Connect it again in Settings, Channels.") from exc
-        if exc.code == 10 or exc.subcode in (2018278, 2534022):
-            raise SocialError("window_closed", "%s only lets you reply within 24 hours of the customer's last message." % LABEL[channel]) from exc
-        raise SocialError("meta_refused", "%s refused the message: %s" % (LABEL[channel], exc.details or exc.message)) from exc
-    mid = str(sent.get("message_id") or "") or None
+    mode = reply_mode(last_in, now)
+    if mode == "closed":
+        days = "7 days" if human_agent_enabled() else "24 hours"
+        raise SocialError("window_closed", "%s only lets you reply within %s of the customer's last message. This chat's time is over; when they write again you can reply." % (LABEL[channel], days))
+    mid = _post(cur, tenant_id, {"id": conversation_id, "channel": channel, "account": account_ext}, {"text": text}, mode)
     cur.execute("insert into messages (tenant_id, conversation_id, direction, sender, text, channel, wamid, msg_type, status, message_hash, created_at)"
                 " values (%s, %s, 'out', 'agent', %s, %s, %s, 'text', 'sent', %s, %s) on conflict (tenant_id, wamid) where wamid is not null do nothing returning id",
                 (tenant_id, conversation_id, text, channel, mid, key, now))
     stored = cur.fetchone()
     cur.execute("update conversations set last_active_at = %s, message_count = message_count + 1 where id = %s", (now, conversation_id))
     inbox.intervene(cur, tenant_id, conversation_id, agent["id"], now=now)    # replying is taking the chat, as on WhatsApp
-    return {"queued": False, "sent": True, "message_id": str(stored[0]) if stored else None}
+    return {"queued": False, "sent": True, "message_id": str(stored[0]) if stored else None, "as_person": mode == "human_agent"}

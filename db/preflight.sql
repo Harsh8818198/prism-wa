@@ -134,7 +134,9 @@ select jsonb_pretty(jsonb_build_object(
                                   'email_wa_sends',
                                   'social_accounts',
                                   'calls',
-                                  'call_permissions']) as t
+                                  'call_permissions',
+                                  'comment_rules',
+                                  'comment_log']) as t
                        where to_regclass('public.' || t) is not null),
   'postgres_version', current_setting('server_version')
 ));

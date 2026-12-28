@@ -154,6 +154,12 @@ def thread(cur, tenant_id, agent: dict, conversation_id, *, limit: int = 200) ->
     from datetime import datetime, timezone
     conv = _conversation_row(cur, tenant_id, agent, conversation_id)
     conv["window_open"] = bool(conv["last_inbound_at"] and datetime.now(timezone.utc) - conv["last_inbound_at"] < WINDOW)
+    if conv["channel"] in ("instagram", "messenger"):                  # a person may reply for 7 days (Meta's Human Agent tag); bots only inside 24 hours
+        from prism_wa import social
+        conv["reply_mode"] = social.reply_mode(conv["last_inbound_at"])
+        conv["reply_until"] = conv["last_inbound_at"] + (social.HUMAN_WINDOW if social.human_agent_enabled() else WINDOW) if conv["last_inbound_at"] else None
+    else:
+        conv["reply_mode"] = "standard" if conv["window_open"] else "template"
     limit = max(1, min(int(limit or 200), 1000))
     cur.execute("select * from (select m.id, m.direction, m.sender, m.text, m.created_at, m.status, m.msg_type, m.media_id, m.mime_type,"
                 " m.error, m.reply_to, m.media_asset_id, a.filename, a.size_bytes from messages m left join media_assets a on a.id = m.media_asset_id"

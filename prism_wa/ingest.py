@@ -274,6 +274,8 @@ EVENT_HANDLERS.update(coexistence.EVENT_HANDLERS)
 
 from prism_wa import social_events as _social_events           # noqa: E402  (Instagram and Messenger messages, 27-Dec-2026)
 EVENT_HANDLERS.update(_social_events.EVENT_HANDLERS)
+from prism_wa import social_comments as _social_comments      # noqa: E402  (comment to DM)
+EVENT_HANDLERS[_social_comments.KIND] = _social_comments.on_comment
 
 from prism_wa import calls as _calls                            # noqa: E402  (WhatsApp calling, 27-Dec-2026)
 EVENT_HANDLERS["call"] = _calls.on_call_event

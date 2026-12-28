@@ -28,7 +28,7 @@ from fastapi.responses import JSONResponse
 from prism_wa import (ads, ai_agent, audit, coexistence, commerce, form_endpoint, forms, ops_commerce, ops_forms, ops_partner, partner, razorpay, sso, api_campaigns, autos, api_keys, campaign_book, campaigns, chat_send, consent, contact_book, contacts, flow_engine, flow_library, flows, inbox,
                       integrations, media, number_info, ops_book, ops_ads, ops_ai, ops_autos, ops_campaigns, ops_chat, ops_social, ops_calls, ops_flows, ops_media, ops_templates, ops_usage, plans, schedules, segments, send, template_library, template_ai, templates, usage, webhooks_out)
 from prism_wa.graph import Graph, GraphError
-from prism_wa import calls, capi, social
+from prism_wa import calls, capi, social, social_comments
 from prism_wa import email_out, ops_email
 from prism_wa import admin_activity
 from prism_wa.ops_common import refuse
@@ -776,6 +776,8 @@ def _answer_for(exc: Exception):
     if isinstance(exc, calls.CallError):
         return (404 if exc.reason.startswith("unknown_") else 409 if exc.reason in ("not_ringing", "busy", "no_permission", "window_closed", "not_set_up", "no_number", "which_number") else 400), \
             {"error": exc.reason, "message": str(exc)}
+    if isinstance(exc, social_comments.CommentError):
+        return (404 if exc.reason.startswith("unknown_") else 400), {"error": exc.reason, "message": str(exc)}
     if isinstance(exc, social.SocialError):
         return (404 if exc.reason.startswith("unknown_") else 409 if exc.reason in ("window_closed", "not_connected", "token_expired", "taken", "not_set_up") else 400), \
             {"error": exc.reason, "message": str(exc)}

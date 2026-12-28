@@ -42,7 +42,9 @@ class FakeMeta:
         if path.endswith("/subscribed_apps"):
             return 200, json.dumps({"success": True}).encode()
         if path.endswith("/messages") and method == "POST":
-            return 200, json.dumps({"recipient_id": data["recipient"]["id"], "message_id": "m_sent_%d" % len(self.calls)}).encode()
+            return 200, json.dumps({"recipient_id": data["recipient"].get("id", ""), "message_id": "m_sent_%d" % len(self.calls)}).encode()
+        if method == "POST" and (path.endswith("/replies") or path.endswith("/comments")):
+            return 200, json.dumps({"id": "reply_%d" % len(self.calls)}).encode()
         if path in (PSID, IGSID) and method == "GET":
             return 200, json.dumps({"name": "Ravi Shah", "username": "ravi.s"} if path == IGSID else {"name": "Kunal Desai"}).encode()
         return 404, b"{}"
@@ -163,7 +165,9 @@ def test_connecting_a_page_makes_a_messenger_and_an_instagram_account_and_subscr
     accounts = world.connect()
     assert sorted((a["kind"], a["external_id"], a["username"]) for a in accounts) == [("instagram", IG, "asha_sweets"), ("messenger", PAGE, "")]
     sub = world.meta_.calls_to("/subscribed_apps", "POST")
-    assert len(sub) == 1 and sub[0][2] == "Bearer " + world.meta_.page_token and "messages" in sub[0][3]["subscribed_fields"]
+    assert len(sub) == 2 and all(c[2] == "Bearer " + world.meta_.page_token for c in sub)
+    assert sub[0][1] == PAGE + "/subscribed_apps" and "messages" in sub[0][3]["subscribed_fields"] and "feed" in sub[0][3]["subscribed_fields"]      # the Page: chats and comments
+    assert sub[1][1] == IG + "/subscribed_apps" and "comments" in sub[1][3]["subscribed_fields"]                                                       # the Instagram account: comments
     assert "PAGE-TOKEN" not in json.dumps(world.db.q("select token_enc::text from social_accounts"))          # the token is stored encrypted
 
 
@@ -311,13 +315,13 @@ def test_something_the_business_typed_in_its_own_app_appears_in_the_chat_without
     assert world.db.one("select count(*) from conversations") == 1
 
 
-def test_after_24_hours_a_reply_is_refused_in_words_and_nothing_is_sent(world):
+def test_after_7_days_a_reply_is_refused_in_words_and_nothing_is_sent(world):
     world.connect()
     world.arrive(page_message())
-    world.db.q("update conversations set last_inbound_at = now() - interval '30 hours'")
+    world.db.q("update conversations set last_inbound_at = now() - interval '8 days'")
     owner = world.agent()
     conv = world.db.one("select id from conversations")
-    with pytest.raises(social.SocialError, match="24 hours") as why:
+    with pytest.raises(social.SocialError, match="7 days") as why:
         world.do(inbox_view.send_text, owner, conversation_id=conv, text="late reply")
     assert why.value.reason == "window_closed" and world.meta_.calls_to("/messages", "POST") == []
 

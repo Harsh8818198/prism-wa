@@ -6,8 +6,9 @@ Meta sends them to the same webhook address as WhatsApp, with a different `objec
     "instagram"  an Instagram professional account     entry.id = the Instagram account id, messaging[].sender.id = the person's Instagram-scoped id
 
 `normalise` turns those into the same `Event` the rest of the service stores and queues (kind "social_message"); `on_message` is the job that turns a
-stored one into a contact, a conversation and a message in the shared Inbox. What is deliberately NOT done for these chats: flows, the AI agent and the
-welcome / off-hours messages (they are built on WhatsApp's sending queue); a person answers them. Reactions, read receipts and postbacks are ignored.
+stored one into a contact, a conversation and a message in the shared Inbox. Flows, the AI agent and the
+welcome / out-of-hours messages answer these chats as they answer WhatsApp ones (send.py hands their messages to social.deliver), inside 24 hours; a person can take over
+and may reply for 7 days with Meta's Human Agent tag. A tap on a quick reply or a button arrives as a "button_reply" with its payload. Reactions and read receipts are ignored.
 """
 from __future__ import annotations
 
@@ -36,19 +37,26 @@ def normalise(payload: Any) -> list:
     for entry in _list(payload.get("entry")):
         entry = _dict(entry)
         account = _str(entry.get("id"))
+        from prism_wa import social_comments                                     # a comment on a post is a change, not a message
+        for change in _list(entry.get("changes")):
+            ev = social_comments.parse_change(_str(payload.get("object")), account, change, entry.get("time"))
+            if ev is not None:
+                events.append(ev)
         for item in _list(entry.get("messaging")):
             item = _dict(item)
             message = _dict(item.get("message"))
-            mid = _str(message.get("mid"))
+            postback = _dict(item.get("postback"))                          # a tap on a button, an ice breaker or a menu entry
+            mid = _str(message.get("mid")) or _str(postback.get("mid"))
             if not (account and mid):
-                continue                                                    # reads, reactions, postbacks, deliveries: nothing for the Inbox
+                continue                                                    # reads, reactions, deliveries: nothing for the Inbox
             echo = bool(message.get("is_echo"))
             sender = _str(_dict(item.get("sender")).get("id"))
             recipient = _str(_dict(item.get("recipient")).get("id"))
             customer = recipient if echo else sender                        # an echo is the business talking: the customer is the other side
             if not customer or customer == account:
                 continue
-            words = _str(message.get("text"))
+            words = _str(message.get("text")) or _str(postback.get("title"))
+            payload_id = _str(postback.get("payload")) or _str(_dict(message.get("quick_reply")).get("payload"))
             kinds, links = [], []
             for att in _list(message.get("attachments")):
                 att = _dict(att)
@@ -57,12 +65,14 @@ def normalise(payload: Any) -> list:
                 if url:
                     links.append(url)
             msg_type = "text" if words and not kinds else (kinds[0] if kinds else "text")
+            if payload_id and not kinds:
+                msg_type = "button_reply"                                   # a flow's buttons are answered by quick replies and postbacks
             shown = words or ("[%s]%s" % (kinds[0], (" " + links[0]) if links else "") if kinds else "")
             if not shown:
                 continue                                                    # a message with no words and no attachment (a like, a sticker we cannot show)
             when = _when(item.get("timestamp")) or _when(entry.get("time"))
             events.append(Event(kind=KIND, dedupe_key="social:%s:%s" % (channel, mid), waba_id="", phone_number_id="", occurred_at=when,
-                                raw={"object": payload.get("object"), "entry_id": account, "messaging": item}, wamid=mid, msg_type=msg_type, text=shown,
+                                raw={"object": payload.get("object"), "entry_id": account, "messaging": item}, wamid=mid, msg_type=msg_type, text=shown, payload_id=payload_id,
                                 channel=channel, account_id=account, sender_id=customer, echo=echo,
                                 reply_to=_str(_dict(message.get("reply_to")).get("mid"))))
     return events
@@ -125,6 +135,11 @@ def on_message(cur, tenant_id, event: dict) -> None:
         "text": (c.get("text") or "")[:1000], "channel": channel, "received_at": when.isoformat()})
     cur.execute("update contacts set last_seen = greatest(last_seen, %s) where id = %s", (when, contact_id))
     inbox.on_customer_message(cur, tenant_id, conversation_id, when)               # a closed chat reopens, unassigned, for a person to pick up
+    # A flow answers first, then an AI agent; the welcome / out-of-hours message is only for chats a bot did not take. They send through send.py, which knows
+    # these chats (social.deliver), so they work here exactly as on WhatsApp, inside 24 hours. Pictures, files and templates are not available on these channels.
+    from prism_wa import ingest as _ingest
+    if not _ingest._bots_answer(cur, tenant_id, contact_id, conversation_id, c, when):
+        inbox.maybe_auto_reply(cur, tenant_id, contact_id, conversation_id, when, wamid=mid or "")
 
 
 EVENT_HANDLERS = {KIND: on_message}
