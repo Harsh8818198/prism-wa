@@ -440,7 +440,7 @@ with the app closed (`prism_wa/email_out.py`, `email_in.py`, routes in `ops_emai
     free; calls the business starts are billed by Meta. A customer must have said yes to the call-permission message, or rung the business in the last 72 hours.
   - The sound goes between the person's browser and WhatsApp; this service only carries the session descriptions. The ring is noticed only while the WhatsApp screen is open in Prism.
     The feature is on the Pro plan and above.
-  - Not built: AI voice agents. They need a server that can accept live audio (UDP), which Render cannot be, plus speech-to-text and text-to-speech providers.
+  - AI voice agents: built as an opt-in add-on in a separate process (see the next entry); they need a server that can accept live audio (UDP), which Render cannot be.
 * **Human Agent, bots on Instagram and Messenger, comment to DM (28-Dec-2026, `social.py`, `social_events.py`, `social_comments.py`, migration 0036):**
   - **Done in code, not yet proven live.** Fake Graph server only.
   - **Human Agent.** A PERSON may reply to an Instagram or Messenger chat for 7 days after the customer's last message (24 hours for everyone else), sent with
@@ -469,6 +469,12 @@ customer; they connect their number on the hosted page.
 
 ## Done in code, not yet proven live
 
+* **AI voice agent (28-Dec-2026, `voice_agent.py`, `ops_voice.py`, `voice_worker.py`, `voice/`, migration 0037):** an opt-in add-on that answers WhatsApp calls with a talking AI.
+  - Migration 0037 adds `voice_agent_settings` and `calls.answered_by` / `calls.ai_seconds` (additive). The plan add-on is `voice_agent` (licence key `wa_voice_agent`); no tier includes it, because every minute costs real money. The price in `plans.ADDON_PRICES` is a placeholder: set it.
+  - The sound is carried by a SEPARATE process, `python -m prism_wa.voice_worker` (`Dockerfile.voice`, `requirements-voice.txt` = aiortc). It needs open UDP, a steady CPU and a public address, which Render's web and worker services do not give; run it on a small VPS or any host that allows UDP. It needs `DATABASE_URL`, `WA_TOKEN_KEYS`, `WA_LLM_API_KEY` (the same model the AI agent uses) and `WA_VOICE_SARVAM_KEY` (speech: Gujarati, Hindi, English). `WA_VOICE_MAX_CALLS` (default 5) bounds calls at once.
+  - If the voice process is not running, nothing changes for customers: calls keep ringing for a person. The settings screen reads the process's heartbeat (`voice_worker_heartbeat` in `wa_platform_config`) and says so.
+  - A call is answered when a workspace has bought the add-on, switched it on, has a published AI agent, and has minutes left; in "backup" mode a person gets `answer_after_s` seconds first. It never runs an action that changes something (an order, a booking).
+  - NOT YET RUN AGAINST A LIVE CALL. Tested: the media path over a real WebRTC connection between two aiortc peers, the database side on Postgres, the speech services and Meta against fakes. First real test: a call from a phone to a Cloud API number with calling enabled, on a workspace with the add-on on. Watch for: whether WhatsApp's session description is accepted by aiortc (ICE role / DTLS setup), and the delay between the caller's sentence and the reply.
 * **Embedded Signup v4's exact browser message and `config_id`.** The page and
   server flow follow the spec; the shape of the message Meta posts to the page
   and the configuration you must create in the dashboard are unchecked.

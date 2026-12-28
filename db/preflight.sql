@@ -134,6 +134,7 @@ select jsonb_pretty(jsonb_build_object(
                                   'email_wa_sends',
                                   'social_accounts',
                                   'calls',
+                                  'voice_agent_settings',
                                   'call_permissions',
                                   'comment_rules',
                                   'comment_log']) as t
