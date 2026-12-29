@@ -141,6 +141,18 @@ def test_the_failures_are_counted_by_reason(world):
     assert sorted((f["code"], f["count"]) for f in got) == [(131026, 1), (131049, 1)] and all(f["advice"] for f in got)
 
 
+def test_a_refusal_that_came_after_meta_accepted_the_message_keeps_its_reason(world):
+    cid, who = seeded(world)
+    world.outcome(cid, who["Asha 2"], state="sent", msg_status="failed")                # the webhook's way: the outbox still says sent
+    world.db.q("update messages set error = %s where id = (select o.message_id from outbox o join messages m on m.id = o.message_id"
+               " join conversations v on v.id = m.conversation_id where o.campaign_id = %s and v.contact_id = %s)",
+               (json.dumps({"code": 131042, "title": "Business eligibility payment issue"}), cid, who["Asha 2"]))
+    got = world.do(campaign_book.failures, cid)
+    assert sorted((f["code"], f["count"]) for f in got) == [(131026, 1), (131042, 1), (131049, 1)]
+    row = {r["name"]: r for r in world.do(campaign_book.recipients, cid, status="failed")["recipients"]}["Asha 2"]
+    assert row["code"] == 131042 and "payment" in row["reason"]
+
+
 def test_the_csv_is_a_file_to_act_on_and_is_safe_to_open(world):
     cid, who = seeded(world)
     world.db.q("update contacts set name = '=HYPERLINK(1)' where id = %s", (who["Asha 3"],))
