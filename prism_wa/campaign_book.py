@@ -109,7 +109,7 @@ def recipients(cur, tenant_id, campaign_id, *, status: Optional[str] = None, sea
     cur.execute("select count(*)" + base, params)
     total = cur.fetchone()[0]
     limit = max(1, min(int(limit or 100), MAX_PAGE))
-    cur.execute("select r.id, r.contact_id, c.name, c.phone, " + _STATUS_SQL + ", r.skip_reason, o.error, o.error_class, o.updated_at,"
+    cur.execute("select r.id, r.contact_id, c.name, c.phone, " + _STATUS_SQL + ", r.skip_reason, coalesce(o.error, m.error), o.error_class, o.updated_at,"
                 " (o.state = 'sent' and " + _REPLIED_SQL + "), " + _CLICKED_SQL + base + " order by c.name, r.id limit %s offset %s",
                 params + [limit, max(int(offset or 0), 0)])
     out = []
@@ -118,7 +118,7 @@ def recipients(cur, tenant_id, campaign_id, *, status: Optional[str] = None, sea
                "at": at, "reason": None, "advice": None, "code": None}
         if st == "failed":
             err = error if isinstance(error, dict) else {}
-            row.update(explain(err.get("code"), str(err.get("message") or "")))
+            row.update(explain(err.get("code"), str(err.get("message") or err.get("title") or "")))
         elif st == "skipped":
             row["reason"] = {"opted_out": "They have opted out.", "no_number": "There is no number to send to.", "cancelled": "The campaign was cancelled.",
                              "window": "The reply window was closed.", "blocked": "They are blocked."}.get(skip or "", "Left out: %s." % (skip or "unknown reason"))
@@ -151,8 +151,10 @@ def recipients_csv(cur, tenant_id, campaign_id, *, status: Optional[str] = None)
 def failures(cur, tenant_id, campaign_id) -> list:
     """[{code, reason, advice, count}], biggest first."""
     _check(cur, tenant_id, campaign_id)
-    cur.execute("select o.error->>'code', o.error->>'message', count(*) from outbox o where o.campaign_id = %s and (o.state = 'failed' or o.error_class is not null)"
-                " and o.state = 'failed' group by 1, 2 order by 3 desc", (campaign_id,))
+    # Meta can refuse at once (the outbox keeps why) or after accepting the message (the webhook puts why on the message), so both are read.
+    cur.execute("select coalesce(o.error, m.error)->>'code', coalesce(coalesce(o.error, m.error)->>'message', coalesce(o.error, m.error)->>'title'), count(*)"
+                " from outbox o left join messages m on m.id = o.message_id"
+                " where o.campaign_id = %s and (o.state = 'failed' or m.status = 'failed') group by 1, 2 order by 3 desc", (campaign_id,))
     merged: dict = {}
     for code, message, n in cur.fetchall():
         e = explain(code, message or "")
