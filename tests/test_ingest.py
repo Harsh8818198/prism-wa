@@ -195,3 +195,46 @@ def test_next_status_rules():
     assert n("read", "delivered") == "read" and n("read", "failed") == "read"
     assert n("sent", "failed") == "failed" and n("failed", "read") == "failed"
     assert n("sent", "deleted") == "sent" and n("queued", "sent") == "sent"
+
+
+# ── a message WhatsApp does not pass on ──────────────────────────────────────
+
+def test_an_unsupported_message_says_so_in_words_and_keeps_metas_reason(migrated):
+    H.onboard(migrated)
+    H.deliver(migrated, P.inbound(P.unsupported()))
+    H.work(migrated)
+    row = H.only(migrated, "select text, msg_type from messages where direction = 'in'")
+    assert row["msg_type"] == "unsupported"
+    assert "did not pass on" in row["text"] and "Message type is not currently supported" in row["text"]
+    assert "[unsupported]" not in row["text"]
+
+
+def test_an_unsupported_message_without_a_reason_still_reads_clearly(migrated):
+    H.onboard(migrated)
+    H.deliver(migrated, P.inbound(P.unsupported(errors=False)))
+    H.work(migrated)
+    text = H.only(migrated, "select text from messages where direction = 'in'")["text"]
+    assert text == ingest_mod.UNSUPPORTED_NOTE
+
+
+def _asks(db):
+    return H.only(db, "select count(*) as n from messages where direction = 'out' and text = %s", (ingest_mod.ASK_FOR_TEXT,))["n"]
+
+
+def test_the_customer_is_asked_once_a_day_to_type_it(migrated):
+    H.onboard(migrated)
+    H.deliver(migrated, P.inbound(P.unsupported("wamid.U1", "1760000020")))
+    H.work(migrated)
+    H.deliver(migrated, P.inbound(P.unsupported("wamid.U2", "1760000030")))
+    H.work(migrated)
+    assert _asks(migrated) == 1
+
+
+def test_a_person_who_has_the_chat_is_not_interrupted(migrated):
+    H.onboard(migrated)
+    H.deliver(migrated, P.inbound(P.text("hello", "wamid.T9", "1760000010")))
+    H.work(migrated)
+    migrated.q("update conversations set status = 'human_takeover'")
+    H.deliver(migrated, P.inbound(P.unsupported()))
+    H.work(migrated)
+    assert _asks(migrated) == 0

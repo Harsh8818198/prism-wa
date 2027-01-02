@@ -106,7 +106,7 @@ def on_message(cur, tenant_id, event: dict) -> None:
     conversation_id = cur.fetchone()[0]
 
     msg_type = c.get("msg_type") or "text"
-    text = c.get("text") or "[%s]" % msg_type
+    text = c.get("text") or (unsupported_note(c.get("errors")) if msg_type == "unsupported" else "[%s]" % msg_type)
     wamid = c.get("wamid") or None
     cur.execute(
         "insert into messages (tenant_id, conversation_id, direction, sender, text, channel, wamid,"
@@ -124,7 +124,7 @@ def on_message(cur, tenant_id, event: dict) -> None:
                      "media_fetch:%s" % stored[0])
     cur.execute("update conversations set message_count = message_count + 1,"
                 " substantive_count = substantive_count + %s where id = %s",
-                (1 if c.get("text") else 0, conversation_id))
+                (1 if c.get("text") and msg_type != "unsupported" else 0, conversation_id))
     webhooks_out.emit(cur, tenant_id, "message.received", lambda: {
         "message_id": str(stored[0]), "conversation_id": str(conversation_id), "contact_id": str(contact_id), "wamid": wamid, "type": msg_type,
         "text": (c.get("text") or "")[:1000], "media_id": c.get("media_id"), "received_at": when.isoformat()})
@@ -151,7 +151,44 @@ def on_message(cur, tenant_id, event: dict) -> None:
     if keyword is None and msg_type != "reaction":
         # a flow answers first, then an AI agent; the welcome / off-hours message is only for chats a bot did not take
         if not _bots_answer(cur, tenant_id, contact_id, conversation_id, c, when):
-            inbox.maybe_auto_reply(cur, tenant_id, contact_id, conversation_id, when, wamid=wamid or "")
+            if msg_type == "unsupported":                                  # something WhatsApp did not pass on: ask once for plain text
+                _safely(cur, "ask_text", lambda: ask_for_text(cur, tenant_id, contact_id, conversation_id, when, wamid=wamid or ""))
+            else:
+                inbox.maybe_auto_reply(cur, tenant_id, contact_id, conversation_id, when, wamid=wamid or "")
+
+
+UNSUPPORTED_NOTE = "A message WhatsApp did not pass on (for example a poll or a view-once photo). Ask them to type it or send it again."
+ASK_FOR_TEXT = "Sorry, I can't open that kind of message here. Could you type it out as a normal text message?"
+ASK_FOR_TEXT_EVERY = timedelta(hours=24)
+
+
+def unsupported_note(errors) -> str:
+    """What the inbox shows for a message Meta delivered as type "unsupported": it says so in words, and keeps Meta's own reason when it gave one."""
+    why = ""
+    for e in errors or ():
+        if isinstance(e, dict):
+            why = str(e.get("details") or e.get("title") or e.get("message") or "").strip()
+            if why:
+                break
+    return UNSUPPORTED_NOTE + ((" (Meta: %s)" % why[:160]) if why else "")
+
+
+def ask_for_text(cur, tenant_id, contact_id, conversation_id, when, *, wamid: str = "") -> bool:
+    """Ask the customer, once a day, to type what they sent. Not when a person has the chat. -> True if it was sent."""
+    cur.execute("select status from conversations where id = %s", (conversation_id,))
+    row = cur.fetchone()
+    if row is None or row[0] in inbox.OWNED:
+        return False
+    cur.execute("select 1 from messages where conversation_id = %s and direction = 'out' and sender = 'autoreply' and text = %s"
+                " and created_at > %s limit 1", (conversation_id, ASK_FOR_TEXT, when - ASK_FOR_TEXT_EVERY))
+    if cur.fetchone():
+        return False
+    try:
+        send.enqueue_text(cur, tenant_id, contact_id=contact_id, text=ASK_FOR_TEXT, sender="autoreply", now=when,
+                          idem_key="auto:ask_text:%s" % (wamid or conversation_id))
+    except send.SendRefused:
+        return False
+    return True
 
 
 def _safely(cur, name: str, work) -> None:

@@ -137,3 +137,9 @@ def test_canonical_is_plain_json():
     json.dumps(c)
     assert "raw" not in c and c["referral"]["ctwa_clid"] == "clid-123"
     assert c["occurred_at"].startswith("2025-10-09")
+
+
+def test_an_unsupported_message_keeps_the_reason_meta_gave():
+    ev = one(P.inbound(P.unsupported()))
+    assert ev.msg_type == "unsupported" and ev.text == ""
+    assert ev.errors[0]["code"] == 131051
