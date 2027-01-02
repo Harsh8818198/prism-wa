@@ -126,3 +126,12 @@ def phone_quality(event="UPGRADE", limit="TIER_10K", waba=WABA):
     """Account-level: carries a display number but no phone_number_id."""
     return envelope({"display_phone_number": "919726063133", "event": event, "current_limit": limit},
                     field="phone_number_quality_update", waba=waba)
+
+
+def unsupported(wamid="wamid.U1", ts="1760000020", errors=True):
+    """What Meta sends for a message type the Cloud API does not pass on (a poll, a view-once photo, ...)."""
+    m = {**_base(wamid, ts), "type": "unsupported", "unsupported": {"type": "unknown"}}
+    if errors:
+        m["errors"] = [{"code": 131051, "title": "Message type is not supported",
+                        "details": "Message type is not currently supported"}]
+    return m

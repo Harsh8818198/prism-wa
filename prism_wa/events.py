@@ -263,6 +263,7 @@ def _message(waba: str, pnid: str, meta: dict, contacts: list, m: dict) -> Event
         msg_type=mtype, text=text, payload_id=payload_id, media_id=media_id,
         mime_type=mime, reply_to=reply_to, location=where,
         referral=_dict(m.get("referral")),
+        errors=tuple(_dict(e) for e in _list(m.get("errors"))),     # why Meta could not pass a message on (type "unsupported")
     )
 
 
